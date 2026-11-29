@@ -2691,7 +2691,7 @@ class IdentityResolverTests(unittest.TestCase):
                     "provider": "aniworld", "provider_title": provider_title,
                     "media_type": "series", "metadata": {},
                 }, search_fn=fake_search)
-                self.assertTrue(any(_normalize(q) == _normalize(alias) for q in queries), queries
+                self.assertTrue(any(_normalize(q) == _normalize(alias) for q in queries), queries)
 
     def test_curated_aniworld_aliases_are_used_for_search_and_exact_title_evidence(self):
         from identity_resolver import VERIFIED_ANIWORLD_TITLE_ALIASES
