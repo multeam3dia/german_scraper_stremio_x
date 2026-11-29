@@ -2673,6 +2673,26 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertIn("Alias Four", variants)
         self.assertLessEqual(len(variants), 7)
 
+    def test_curated_aniworld_aliases_are_injected_into_tmdb_search_calls(self):
+        cases = [
+            ("Yuri Is My Job!", "Cafe Liebe"),
+            ("The Witch and the Beast", "Die Hexe und das Biest"),
+            ("Reikenzan: Hoshikuzu-tachi no Utage", "Reikenzan"),
+            ("Cardcaptors", "Cardcaptor Sakura"),
+        ]
+        for provider_title, alias in cases:
+            with self.subTest(provider_title=provider_title):
+                queries = []
+                def fake_search(path, params=None):
+                    if path.startswith("/search/"):
+                        queries.append(params.get("query"))
+                    return {"results": []}
+                find_tmdb_match({
+                    "provider": "aniworld", "provider_title": provider_title,
+                    "media_type": "series", "metadata": {},
+                }, search_fn=fake_search)
+                self.assertTrue(any(_normalize(q) == _normalize(alias) for q in queries), queries
+
     def test_curated_aniworld_aliases_are_used_for_search_and_exact_title_evidence(self):
         from identity_resolver import VERIFIED_ANIWORLD_TITLE_ALIASES
         mappings = [
