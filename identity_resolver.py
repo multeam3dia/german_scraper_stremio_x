@@ -971,6 +971,20 @@ def _metadata_signal_scores(
             if _normalize_company(actor) != _normalize_company(studio)
         ]
     country = metadata.get("country")
+    # AniWorld metadata can contain a country (e.g. "Japan") in the actor
+    # list. Such labels are not cast evidence and must not create a false
+    # independent signal during movie/series type correction.
+    if isinstance(country, str) and country.strip():
+        country_norm = _normalize(country)
+        country_code = COUNTRY_ALIASES.get(country_norm, country_norm)
+        country_labels = {
+            country_norm, country_code,
+            *COUNTRY_ALIASES.keys(), *COUNTRY_ALIASES.values(),
+        }
+        actors = [
+            actor for actor in actors
+            if _normalize(actor) not in country_labels
+        ]
     # AniWorld occasionally puts a country label into the studio field.
     # Treat an exact country/studio duplicate as missing studio metadata so it
     # cannot create a false corroboration mismatch.
