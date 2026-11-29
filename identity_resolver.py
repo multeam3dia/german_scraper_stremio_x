@@ -59,6 +59,26 @@ RESCUE_YEAR_TOLERANCE = 1
 # A new item (zero attempts) is always eligible; failures back off up to 90 days.
 RESOLVER_RETRY_DAYS = (1, 3, 7, 14, 30, 60, 90)
 
+# Verified AniWorld identity aliases are discovery/evidence hints, not forced IDs.
+# Exact provider-title keys only; normal TMDB candidate safeguards still apply.
+VERIFIED_ANIWORLD_TITLE_ALIASES = {
+    "yuri is my job": ["Cafe Liebe"],
+    "the witch and the beast": ["Die Hexe und das Biest"],
+    "reikenzan hoshikuzutachi no utage": ["Reikenzan"],
+    "the legend of heroes trails in the sky": ["eiyu densetsu sora no kiseki the animation"],
+    "fool night": ["フールナイト"],
+    "demon spirit seed manual": ["Fairy Planting Manual", "Planting Manual"],
+    "flavors of youth love in shanghai": ["Flavors of Youth Love in Shanghai"],
+    "hula fulla dance": ["Hula Fulla Dance"],
+    "loveless sd theatre": ["Loveless SD Theatre"],
+    "cardcaptors": ["Cardcaptor Sakura"],
+    "bagel girl": ["When I Woke Up I Became a Bagel Girl"],
+    "adventures of maya the honeybee": ["Maya the Honey Bee"],
+    "mirai": ["Mirai"],
+}
+
+
+
 
 def resolver_retry_due(record: dict[str, Any], *, now: datetime | None = None) -> bool:
     """Return whether an unresolved record is eligible for another resolver pass."""
@@ -1329,6 +1349,9 @@ def find_tmdb_match(
         [value.strip() for value in provider_aliases if isinstance(value, str) and value.strip()]
         if isinstance(provider_aliases, list) else []
     )
+    if str(record.get("provider") or "").strip().lower() == "aniworld":
+        curated_aliases = VERIFIED_ANIWORLD_TITLE_ALIASES.get(_normalize(provider_title), [])
+        provider_aliases.extend(value for value in curated_aliases if value not in provider_aliases)
     provider_genres = metadata.get("provider_genres")
     if not isinstance(provider_genres, list):
         provider_genres = []
