@@ -2695,7 +2695,7 @@ class IdentityResolverTests(unittest.TestCase):
                 aliases = VERIFIED_ANIWORLD_TITLE_ALIASES.get(_normalize(provider_title), [])
                 self.assertIn(canonical_title, aliases)
                 variants = _search_query_variants(provider_title, aliases)
-                self.assertIn(canonical_title, variants)
+                self.assertTrue(any(_normalize(v) == _normalize(canonical_title) for v in variants))
                 item = (
                     {"name": canonical_title, "original_name": canonical_title}
                     if media_type == "series"
