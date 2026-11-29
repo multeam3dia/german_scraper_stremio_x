@@ -2673,28 +2673,35 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertIn("Alias Four", variants)
         self.assertLessEqual(len(variants), 7)
 
-    def test_user_verified_anime_alias_mappings_are_exact_title_evidence(self):
+    def test_curated_aniworld_aliases_are_used_for_search_and_exact_title_evidence(self):
+        from identity_resolver import VERIFIED_ANIWORLD_TITLE_ALIASES
         mappings = [
-            ("Yuri Is My Job!", "Café Liebe", "series"),
+            ("Yuri Is My Job!", "Cafe Liebe", "series"),
             ("The Witch and the Beast", "Die Hexe und das Biest", "series"),
             ("Reikenzan: Hoshikuzu-tachi no Utage", "Reikenzan", "series"),
-            ("The Legend of Heroes: Trails in the Sky", "eiyu-densetsu-sora-no-kiseki-the-animation", "series"),
-            ("Loveless: SD Theatre", "Loveless: SD Theatre", "series"),
-            ("Flavors of Youth: Love in Shanghai", "Flavors of Youth: Love in Shanghai", "movie"),
+            ("The Legend of Heroes: Trails in the Sky", "eiyu densetsu sora no kiseki the animation", "series"),
+            ("Fool Night", "フールナイト", "series"),
+            ("Demon Spirit Seed Manual", "Fairy Planting Manual", "series"),
+            ("Flavors of Youth: Love in Shanghai", "Flavors of Youth Love in Shanghai", "movie"),
+            ("Hula Fulla Dance", "Hula Fulla Dance", "movie"),
+            ("Loveless: SD Theatre", "Loveless SD Theatre", "series"),
             ("Cardcaptors", "Cardcaptor Sakura", "series"),
             ("Bagel Girl", "When I Woke Up I Became a Bagel Girl", "series"),
             ("Adventures of Maya the Honeybee", "Maya the Honey Bee", "series"),
+            ("Mirai", "Mirai", "movie"),
         ]
         for provider_title, canonical_title, media_type in mappings:
             with self.subTest(provider_title=provider_title):
+                aliases = VERIFIED_ANIWORLD_TITLE_ALIASES.get(_normalize(provider_title), [])
+                self.assertIn(canonical_title, aliases)
+                variants = _search_query_variants(provider_title, aliases)
+                self.assertIn(canonical_title, variants)
                 item = (
                     {"name": canonical_title, "original_name": canonical_title}
                     if media_type == "series"
                     else {"title": canonical_title, "original_title": canonical_title}
                 )
-                score, matched = _best_provider_title_match(
-                    provider_title, [canonical_title], item, media_type
-                )
+                score, matched = _best_provider_title_match(provider_title, aliases, item, media_type)
                 self.assertEqual(score, 1.0)
                 self.assertEqual(matched, canonical_title)
 
