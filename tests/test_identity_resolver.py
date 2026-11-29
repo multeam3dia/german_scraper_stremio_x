@@ -2673,6 +2673,31 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertIn("Alias Four", variants)
         self.assertLessEqual(len(variants), 7)
 
+    def test_user_verified_anime_alias_mappings_are_exact_title_evidence(self):
+        mappings = [
+            ("Yuri Is My Job!", "Café Liebe", "series"),
+            ("The Witch and the Beast", "Die Hexe und das Biest", "series"),
+            ("Reikenzan: Hoshikuzu-tachi no Utage", "Reikenzan", "series"),
+            ("The Legend of Heroes: Trails in the Sky", "eiyu-densetsu-sora-no-kiseki-the-animation", "series"),
+            ("Loveless: SD Theatre", "Loveless: SD Theatre", "series"),
+            ("Flavors of Youth: Love in Shanghai", "Flavors of Youth: Love in Shanghai", "movie"),
+            ("Cardcaptors", "Cardcaptor Sakura", "series"),
+            ("Bagel Girl", "When I Woke Up I Became a Bagel Girl", "series"),
+            ("Adventures of Maya the Honeybee", "Maya the Honey Bee", "series"),
+        ]
+        for provider_title, canonical_title, media_type in mappings:
+            with self.subTest(provider_title=provider_title):
+                item = (
+                    {"name": canonical_title, "original_name": canonical_title}
+                    if media_type == "series"
+                    else {"title": canonical_title, "original_title": canonical_title}
+                )
+                score, matched = _best_provider_title_match(
+                    provider_title, [canonical_title], item, media_type
+                )
+                self.assertEqual(score, 1.0)
+                self.assertEqual(matched, canonical_title)
+
     def test_aniworld_alternate_japanese_title_can_match_tmdb_original_title(self):
         variants = _search_query_variants(
             "The Space Between (2012)", ["間の楔", "Ai no Kusabi"]
