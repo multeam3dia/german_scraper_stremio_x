@@ -64,7 +64,7 @@ RESOLVER_RETRY_DAYS = (1, 3, 7, 14, 30, 60, 90)
 VERIFIED_ANIWORLD_TITLE_ALIASES = {
     "yuri is my job": ["Cafe Liebe"],
     "the witch and the beast": ["Die Hexe und das Biest"],
-    "reikenzan hoshikuzutachi no utage": ["Reikenzan"],
+    "reikenzan hoshikuzu tachi no utage": ["Reikenzan"],
     "the legend of heroes trails in the sky": ["eiyu densetsu sora no kiseki the animation"],
     "fool night": ["フールナイト"],
     "demon spirit seed manual": ["Fairy Planting Manual", "Planting Manual"],
