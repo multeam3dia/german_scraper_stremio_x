@@ -401,6 +401,25 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertIsNone(scores["actor_score"])
         self.assertEqual(scores["studio_score"], 1.0)
 
+    def test_aniworld_country_mislabeled_as_actor_is_not_cast_evidence(self):
+        def fake_get(path, params):
+            if path == "/movie/34577/credits":
+                return {"cast": [{"name": "Real Actor"}], "crew": []}
+            if path == "/movie/34577":
+                return {
+                    "production_companies": [],
+                    "production_countries": [{"iso_3166_1": "JP", "name": "Japan"}],
+                }
+            return {}
+
+        scores = _metadata_signal_scores(
+            {"id": 34577}, "movie",
+            {"actors": ["Japan"], "country": "Japan"},
+            "aniworld", fake_get,
+        )
+        self.assertIsNone(scores["actor_score"])
+        self.assertEqual(scores["country_score"], 1.0)
+
     def test_title_variants_ignore_malformed_candidate_fields_but_keep_string_fallbacks(self):
         malformed = {
             "name": {"nested": "Malformed Candidate"},
