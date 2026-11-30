@@ -2693,6 +2693,41 @@ class IdentityResolverTests(unittest.TestCase):
                 }, search_fn=fake_search)
                 self.assertTrue(any(_normalize(q) == _normalize(alias) for q in queries), queries)
 
+    def test_curated_alias_search_can_select_a_verified_tmdb_candidate(self):
+        cases = [
+            ("Yuri Is My Job!", "Cafe Liebe", "series", 201949, "tt12345671"),
+            ("The Witch and the Beast", "Die Hexe und das Biest", "series", 208445, "tt12345672"),
+            ("Reikenzan: Hoshikuzu-tachi no Utage", "Reikenzan", "series", 65206, "tt12345673"),
+            ("Hula Fulla Dance", "Hula Fulla Dance", "movie", 760765, "tt12345674"),
+        ]
+        for provider_title, alias, media_type, tmdb_id, imdb_id in cases:
+            with self.subTest(provider_title=provider_title):
+                year = 2023
+                calls = []
+                def fake_search(path, params=None):
+                    params = params or {}
+                    if path.startswith("/search/"):
+                        calls.append(params.get("query"))
+                        if _normalize(params.get("query")) == _normalize(alias):
+                            return {"results": [{
+                                "id": tmdb_id,
+                                **({"name": alias, "original_name": alias, "first_air_date": f"{year}-01-01"}
+                                   if media_type == "series"
+                                   else {"title": alias, "original_title": alias, "release_date": f"{year}-01-01"}),
+                            }]}
+                        return {"results": []}
+                    if path == f"/{ 'tv' if media_type == 'series' else 'movie' }/{tmdb_id}/external_ids":
+                        return {"imdb_id": imdb_id}
+                    return {}
+                result = find_tmdb_match({
+                    "provider": "aniworld", "media_type": media_type,
+                    "provider_title": provider_title, "year": year, "metadata": {},
+                }, search_fn=fake_search)
+                self.assertIn(alias, calls)
+                self.assertEqual(result.get("status"), "matched", result)
+                self.assertEqual(result.get("tmdb_id"), tmdb_id)
+                self.assertEqual(result.get("imdb_id"), imdb_id)
+
     def test_curated_aniworld_aliases_are_used_for_search_and_exact_title_evidence(self):
         from identity_resolver import VERIFIED_ANIWORLD_TITLE_ALIASES
         mappings = [
