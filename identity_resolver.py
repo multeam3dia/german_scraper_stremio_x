@@ -63,6 +63,11 @@ RESOLVER_RETRY_DAYS = (1, 3, 7, 14, 30, 60, 90)
 # Exact provider-title keys only; normal TMDB candidate safeguards still apply.
 VERIFIED_ANIWORLD_TITLE_ALIASES = {
     "yuri is my job": ["Cafe Liebe"],
+    "with a dog and a cat every day is fun": ["Inu to Neko Docchi mo Katteru to Mainichi Tanoshii"],
+    "the disappearance of nagato yuki chan": ["Das Verschwinden der Yuki Nagato"],
+    "outburst dreamer boys": ["Chuubyou Gekihatsu Boy"],
+    "he is my master": ["He is my Master: Stets zu Ihren Diensten"],
+    "detektei layton": ["Detektei Layton: Katrielles rätselhafte Fälle"],
     "the witch and the beast": ["Die Hexe und das Biest"],
     "reikenzan hoshikuzu tachi no utage": ["Reikenzan"],
     "the legend of heroes trails in the sky": ["eiyu densetsu sora no kiseki the animation"],
