@@ -2693,6 +2693,24 @@ class IdentityResolverTests(unittest.TestCase):
                 }, search_fn=fake_search)
                 self.assertTrue(any(_normalize(q) == _normalize(alias) for q in queries), queries)
 
+    def test_curated_alias_does_not_accept_unrelated_search_result(self):
+        def fake_search(path, params=None):
+            params = params or {}
+            if path.startswith("/search/"):
+                return {"results": [{
+                    "id": 998877,
+                    "name": "Completely Unrelated Show",
+                    "original_name": "Completely Unrelated Show",
+                    "first_air_date": "2023-01-01",
+                }]}
+            return {}
+        result = find_tmdb_match({
+            "provider": "aniworld", "provider_title": "Yuri Is My Job!",
+            "media_type": "series", "year": 2023, "metadata": {},
+        }, search_fn=fake_search)
+        self.assertNotEqual(result.get("status"), "matched", result)
+        self.assertNotEqual(result.get("tmdb_id"), 998877, result)
+
     def test_curated_alias_search_can_select_a_verified_tmdb_candidate(self):
         cases = [
             ("Yuri Is My Job!", "Cafe Liebe", "series", 201949, "tt12345671"),
