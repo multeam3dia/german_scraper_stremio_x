@@ -1876,7 +1876,9 @@ def find_tmdb_match(
         provider == "aniworld"
         and media_type == "series"
         and isinstance(provider_structure, dict)
-        and provider_structure.get("complete") is True
+        # Even partial provider structure can reveal a single listed episode.
+        # This is only a discovery trigger for movie probing; it is not enough
+        # evidence to change the media type.
         and type(provider_structure.get("episode_count")) is int
         and provider_structure.get("episode_count") == 1
     )
