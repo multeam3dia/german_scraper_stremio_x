@@ -2679,6 +2679,11 @@ class IdentityResolverTests(unittest.TestCase):
             ("The Witch and the Beast", "Die Hexe und das Biest"),
             ("Reikenzan: Hoshikuzu-tachi no Utage", "Reikenzan"),
             ("Cardcaptors", "Cardcaptor Sakura"),
+            ("With a Dog and a Cat, Every Day is Fun", "Inu to Neko Docchi mo Katteru to Mainichi Tanoshii"),
+            ("The Disappearance of Nagato Yuki-Chan", "Das Verschwinden der Yuki Nagato"),
+            ("Outburst Dreamer Boys", "Chuubyou Gekihatsu Boy"),
+            ("He is my Master", "He is my Master: Stets zu Ihren Diensten"),
+            ("Detektei Layton", "Detektei Layton: Katrielles rätselhafte Fälle"),
         ]
         for provider_title, alias in cases:
             with self.subTest(provider_title=provider_title):
