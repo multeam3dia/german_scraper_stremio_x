@@ -2755,6 +2755,11 @@ class IdentityResolverTests(unittest.TestCase):
         from identity_resolver import VERIFIED_ANIWORLD_TITLE_ALIASES
         mappings = [
             ("Yuri Is My Job!", "Cafe Liebe", "series"),
+            ("With a Dog and a Cat, Every Day is Fun", "Inu to Neko Docchi mo Katteru to Mainichi Tanoshii", "series"),
+            ("The Disappearance of Nagato Yuki-Chan", "Das Verschwinden der Yuki Nagato", "series"),
+            ("Outburst Dreamer Boys", "Chuubyou Gekihatsu Boy", "series"),
+            ("He is my Master", "He is my Master: Stets zu Ihren Diensten", "series"),
+            ("Detektei Layton", "Detektei Layton: Katrielles rätselhafte Fälle", "series"),
             ("The Witch and the Beast", "Die Hexe und das Biest", "series"),
             ("Reikenzan: Hoshikuzu-tachi no Utage", "Reikenzan", "series"),
             ("The Legend of Heroes: Trails in the Sky", "eiyu densetsu sora no kiseki the animation", "series"),
