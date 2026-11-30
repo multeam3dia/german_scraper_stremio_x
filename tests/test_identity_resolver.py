@@ -3200,6 +3200,36 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertNotEqual(result.get("tmdb_id"), 71002)
         self.assertNotIn("media_type_correction", result)
 
+    def test_incomplete_single_episode_aniworld_structure_still_probes_movie(self):
+        calls = []
+
+        def fake_get(path, params):
+            calls.append(path)
+            if path == "/search/tv":
+                return {"results": []}
+            if path == "/search/movie":
+                return {"results": [{
+                    "id": 73001, "title": "Incomplete Structure Probe",
+                    "original_title": "Incomplete Structure Probe",
+                    "release_date": "2022-01-01",
+                }]}
+            if path == "/movie/73001/external_ids":
+                return {"imdb_id": "tt12345670"}
+            return {}
+
+        result = find_tmdb_match({
+            "provider": "aniworld", "media_type": "series",
+            "provider_title": "Incomplete Structure Probe", "year": 2022,
+            "metadata": {"provider_structure": {
+                "complete": False, "episode_count": 1,
+                "seasons": [{"season_number": 1, "episode_count": 1}],
+            }},
+        }, search_fn=fake_get)
+
+        self.assertIn("/search/movie", calls)
+        self.assertNotEqual(result.get("media_type"), "movie")
+        self.assertNotIn("media_type_correction", result)
+
     def test_one_episode_aniworld_series_movie_probe_cannot_override_tv_match_without_metadata(self):
         calls = []
 
