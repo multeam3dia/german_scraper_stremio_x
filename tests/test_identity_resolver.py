@@ -3655,6 +3655,39 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertEqual(result["tmdb"]["seasons"], {"2": 12})
 
 
+    def test_user_verified_ground_truth_fixture_integrity(self):
+        """Keep the manually verified identity fixture clean and usable."""
+        fixture_path = os.path.join(
+            os.path.dirname(__file__), "fixtures", "aniworld_identity_ground_truth.json"
+        )
+        with open(fixture_path, encoding="utf-8") as fixture_file:
+            fixture = json.load(fixture_file)
+
+        self.assertEqual(fixture.get("schema_version"), 1)
+        self.assertEqual(fixture.get("provider"), "aniworld")
+        entries = fixture.get("entries")
+        self.assertIsInstance(entries, list)
+        self.assertGreaterEqual(len(entries), 30)
+
+        provider_urls = []
+        imdb_ids = []
+        for entry in entries:
+            with self.subTest(title=entry.get("title")):
+                self.assertIs(entry.get("verified"), True)
+                self.assertTrue(entry.get("title"))
+                url = entry.get("provider_url")
+                self.assertTrue(url.startswith("https://aniworld.to/anime/stream/"))
+                provider_urls.append(url)
+                ids = entry.get("imdb_ids")
+                self.assertIsInstance(ids, list)
+                self.assertTrue(ids)
+                for imdb_id in ids:
+                    self.assertRegex(imdb_id, r"^tt\\d{7,10}$")
+                    imdb_ids.append(imdb_id)
+
+        self.assertEqual(len(provider_urls), len(set(provider_urls)))
+        self.assertEqual(len(imdb_ids), len(set(imdb_ids)))
+
     def test_verified_cross_provider_identity_benchmark_exact_title_cases(self):
         """Regression benchmark based on verified cross-provider IMDb mappings."""
         verified_cases = [
