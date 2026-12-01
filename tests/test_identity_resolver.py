@@ -3682,7 +3682,7 @@ class IdentityResolverTests(unittest.TestCase):
                 self.assertIsInstance(ids, list)
                 self.assertTrue(ids)
                 for imdb_id in ids:
-                    self.assertRegex(imdb_id, r"^tt\\d{7,10}$")
+                    self.assertRegex(imdb_id, r"^tt\d{7,10}$")
                     imdb_ids.append(imdb_id)
 
         self.assertEqual(len(provider_urls), len(set(provider_urls)))
