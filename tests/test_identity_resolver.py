@@ -21,6 +21,39 @@ from catalog_identity import get_title_by_provider_url, get_title_by_external_id
 
 
 class IdentityResolverTests(unittest.TestCase):
+    def test_localized_search_results_merge_titles_for_same_tmdb_identity(self):
+        def fake_get(path, params):
+            if path == "/search/tv":
+                if params.get("language") == "de-DE":
+                    return {"results": [{
+                        "id": 987, "name": "Deutscher Serientitel",
+                        "original_name": "Original Japanese Title",
+                        "first_air_date": "2018-01-01",
+                    }]}
+                if params.get("language") == "en-US":
+                    return {"results": [{
+                        "id": 987, "name": "English Provider Title",
+                        "original_name": "Original Japanese Title",
+                        "first_air_date": "2018-01-01",
+                    }]}
+            if path == "/tv/987/external_ids":
+                return {"imdb_id": "tt12345678"}
+            return {}
+
+        result = find_tmdb_match({
+            "provider": "aniworld",
+            "media_type": "series",
+            "provider_title": "English Provider Title",
+            "year": 2018,
+        }, search_fn=fake_get)
+        self.assertEqual(result["status"], "matched", result)
+        self.assertEqual(result["tmdb_id"], 987)
+        self.assertEqual(result["title_score"], 1.0)
+        self.assertEqual(
+            result["diagnostics"]["candidates"][0]["title"]["matched_variant"],
+            "English Provider Title",
+        )
+
     def test_rescue_year_tolerance_accepts_one_year_and_rejects_two(self):
         self.assertTrue(_year_within_rescue_tolerance(2020, 2019))
         self.assertTrue(_year_within_rescue_tolerance(2020, 2021))
