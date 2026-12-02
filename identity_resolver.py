@@ -262,17 +262,51 @@ def _title_variants(item: dict[str, Any], media_type: str) -> list[str]:
         if not isinstance(value, str):
             return
         value = value.strip()
-        if value and value not in seen:
+        normalized = _normalize(value)
+        if value and normalized and normalized not in seen:
             values.append(value)
-            seen.add(value)
+            seen.add(normalized)
 
     for key in keys:
         add(item.get(key))
+    search_titles = item.get("_search_title_variants")
+    if isinstance(search_titles, list):
+        for value in search_titles:
+            add(value)
     aliases = item.get("_alternative_titles")
     if isinstance(aliases, list):
         for value in aliases:
             add(value)
     return values
+
+
+def _merge_search_candidate(
+    candidates: dict[int, dict[str, Any]], item: dict[str, Any],
+    query: str, media_type: str,
+) -> None:
+    """Merge localized search titles for one TMDB identity without losing evidence."""
+    tmdb_id = item.get("id")
+    if type(tmdb_id) is not int or tmdb_id <= 0:
+        return
+    title_keys = (("name", "original_name") if media_type == "series"
+                  else ("title", "original_title"))
+    incoming_titles = [
+        item.get(key).strip() for key in title_keys
+        if isinstance(item.get(key), str) and item.get(key).strip()
+    ]
+    existing = candidates.get(tmdb_id)
+    if existing is None:
+        existing = dict(item)
+        existing["_matched_queries"] = []
+        existing["_search_title_variants"] = []
+        candidates[tmdb_id] = existing
+    known = {_normalize(value) for value in existing.get("_search_title_variants", [])}
+    for value in incoming_titles:
+        normalized = _normalize(value)
+        if normalized and normalized not in known:
+            existing["_search_title_variants"].append(value)
+            known.add(normalized)
+    existing.setdefault("_matched_queries", []).append(query)
 
 
 def _best_title_match(
@@ -1420,12 +1454,7 @@ def find_tmdb_match(
                     continue
                 tmdb_id = item.get("id")
                 if type(tmdb_id) is int and tmdb_id > 0:
-                    existing = raw_candidates.get(tmdb_id)
-                    if existing is None:
-                        raw_candidates[tmdb_id] = dict(item)
-                        raw_candidates[tmdb_id]["_matched_queries"] = [query]
-                    else:
-                        existing.setdefault("_matched_queries", []).append(query)
+                    _merge_search_candidate(raw_candidates, item, query, media_type)
                 else:
                     anonymous_candidates.append(dict(item))
         # German search results can exist but still be unrelated. In that case
@@ -1471,12 +1500,7 @@ def find_tmdb_match(
                         continue
                     tmdb_id = item.get("id")
                     if type(tmdb_id) is int and tmdb_id > 0:
-                        existing = raw_candidates.get(tmdb_id)
-                        if existing is None:
-                            raw_candidates[tmdb_id] = dict(item)
-                            raw_candidates[tmdb_id]["_matched_queries"] = [query]
-                        else:
-                            existing.setdefault("_matched_queries", []).append(query)
+                        _merge_search_candidate(raw_candidates, item, query, media_type)
                     else:
                         anonymous_candidates.append(dict(item))
         # Re-evaluate after page two: it may have supplied a strong exact
@@ -1502,12 +1526,7 @@ def find_tmdb_match(
                         continue
                     tmdb_id = item.get("id")
                     if type(tmdb_id) is int and tmdb_id > 0:
-                        existing = raw_candidates.get(tmdb_id)
-                        if existing is None:
-                            raw_candidates[tmdb_id] = dict(item)
-                            raw_candidates[tmdb_id]["_matched_queries"] = [query]
-                        else:
-                            existing.setdefault("_matched_queries", []).append(query)
+                        _merge_search_candidate(raw_candidates, item, query, media_type)
                     else:
                         anonymous_candidates.append(dict(item))
         # If ordinary title searches miss the candidate (or return only weak
@@ -1570,12 +1589,7 @@ def find_tmdb_match(
                         continue
                     tmdb_id = item.get("id")
                     if type(tmdb_id) is int and tmdb_id > 0:
-                        existing = raw_candidates.get(tmdb_id)
-                        if existing is None:
-                            raw_candidates[tmdb_id] = dict(item)
-                            raw_candidates[tmdb_id]["_matched_queries"] = [query]
-                        else:
-                            existing.setdefault("_matched_queries", []).append(query)
+                        _merge_search_candidate(raw_candidates, item, query, media_type)
                     else:
                         anonymous_candidates.append(dict(item))
     except (TMDBAPIError, TMDBConfigurationError) as exc:
