@@ -54,6 +54,39 @@ class IdentityResolverTests(unittest.TestCase):
             "English Provider Title",
         )
 
+    def test_localized_movie_search_results_merge_title_fields(self):
+        def fake_get(path, params):
+            if path == "/search/movie":
+                if params.get("language") == "de-DE":
+                    return {"results": [{
+                        "id": 988, "title": "Deutscher Filmtitel",
+                        "original_title": "Original Japanese Film",
+                        "release_date": "2019-01-01",
+                    }]}
+                if params.get("language") == "en-US":
+                    return {"results": [{
+                        "id": 988, "title": "English Provider Film",
+                        "original_title": "Original Japanese Film",
+                        "release_date": "2019-01-01",
+                    }]}
+            if path == "/movie/988/external_ids":
+                return {"imdb_id": "tt12345679"}
+            return {}
+
+        result = find_tmdb_match({
+            "provider": "aniworld",
+            "media_type": "movie",
+            "provider_title": "English Provider Film",
+            "year": 2019,
+        }, search_fn=fake_get)
+        self.assertEqual(result["status"], "matched", result)
+        self.assertEqual(result["tmdb_id"], 988)
+        self.assertEqual(result["title_score"], 1.0)
+        self.assertEqual(
+            result["diagnostics"]["candidates"][0]["title"]["matched_variant"],
+            "English Provider Film",
+        )
+
     def test_rescue_year_tolerance_accepts_one_year_and_rejects_two(self):
         self.assertTrue(_year_within_rescue_tolerance(2020, 2019))
         self.assertTrue(_year_within_rescue_tolerance(2020, 2021))
