@@ -2744,6 +2744,16 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertIn("Koe no Katachi", variants)
         self.assertLessEqual(len(variants), 7)
 
+    def test_search_alias_order_is_preserved_within_latin_script_family(self):
+        aliases = [
+            "Koe no Katachi",
+            "An Extremely Long Alternative Name That Is Not The Preferred Query",
+            "A Silent Voice",
+        ]
+        variants = _search_query_variants("Unrelated Provider Listing", aliases)
+        selected_aliases = [value for value in variants if value in aliases]
+        self.assertEqual(selected_aliases, aliases)
+
     def test_search_variants_prioritize_parenthetical_year_cleanup(self):
         variants = _search_query_variants(
             "Kanon (2006)", ["カノン", "Kanon", "Kanon 2006", "Alias Four", "Alias Five"]
