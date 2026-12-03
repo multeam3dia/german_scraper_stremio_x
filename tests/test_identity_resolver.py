@@ -2730,6 +2730,20 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertIn("Alias A", variants)
         self.assertLessEqual(len(variants), 7)
 
+    def test_search_variants_reserve_a_romanized_alias_alongside_original_script_aliases(self):
+        aliases = [
+            "非常に長い日本語の代替タイトル一",
+            "非常に長い日本語の代替タイトル二",
+            "非常に長い日本語の代替タイトル三",
+            "非常に長い日本語の代替タイトル四",
+            "非常に長い日本語の代替タイトル五",
+            "Koe no Katachi",
+        ]
+        variants = _search_query_variants("A Silent Voice Provider", aliases)
+        self.assertIn("非常に長い日本語の代替タイトル一", variants)
+        self.assertIn("Koe no Katachi", variants)
+        self.assertLessEqual(len(variants), 7)
+
     def test_search_variants_prioritize_parenthetical_year_cleanup(self):
         variants = _search_query_variants(
             "Kanon (2006)", ["カノン", "Kanon", "Kanon 2006", "Alias Four", "Alias Five"]
