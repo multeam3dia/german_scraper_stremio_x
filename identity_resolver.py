@@ -1453,9 +1453,10 @@ def find_tmdb_match(
     raw_candidates: dict[int, dict[str, Any]] = {}
     anonymous_candidates: list[dict[str, Any]] = []
 
-    # Try the original spelling and at most two conservative query variants.
-    # Keep the result language stable; only fall back to English if the German
-    # searches return no candidates at all.
+    # Search the bounded primary/alias/cleanup query set in German first.
+    # If those results do not contain a strong title match, repeat the same
+    # bounded set in English; unrelated German candidates are not sufficient
+    # reason to suppress the fallback.
     query_variants = _search_query_variants(provider_title, provider_aliases)
     languages = ["de-DE"]
     try:
