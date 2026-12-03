@@ -453,7 +453,23 @@ def _search_query_variants(
         aliases.append((alias, norm, script_bonus))
         selected_norm.add(norm)
     aliases.sort(key=lambda item: (item[2], len(item[0].strip())), reverse=True)
-    for alias, _, _ in aliases:
+
+    # A long list of original-script aliases must not crowd every romanized
+    # spelling out of the bounded search budget. Keep the strongest alias from
+    # each script family when both are available, then fill remaining slots by
+    # the existing script/length ranking.
+    prioritized_aliases = []
+    non_latin_alias = next((item for item in aliases if item[2] > 0), None)
+    latin_alias = next((item for item in aliases if item[2] == 0), None)
+    for item in (non_latin_alias, latin_alias):
+        if item is not None:
+            prioritized_aliases.append(item)
+    prioritized_norms = {item[1] for item in prioritized_aliases}
+    prioritized_aliases.extend(
+        item for item in aliases if item[1] not in prioritized_norms
+    )
+
+    for alias, _, _ in prioritized_aliases:
         if len(selected) >= 7:
             break
         selected.append(alias)
