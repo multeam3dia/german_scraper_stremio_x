@@ -1498,10 +1498,22 @@ def find_tmdb_match(
                 if _normalize(query) in normalized_aliases
             ]
             # Alias spellings often carry the crucial romanization/translation.
-            # Search the primary plus one alias on page two before spending the
-            # second slot on another punctuation/year cleanup variant.
+            # For the German-language page-two retry, prefer a Latin spelling
+            # when available; the original-script alias was already searched on
+            # page one and remains available to the later English/year searches.
+            page_two_alias = next(
+                (query for query in alias_queries
+                 if any(
+                     char.isalpha()
+                     and unicodedata.name(char, "").startswith("LATIN")
+                     for char in query
+                 )),
+                alias_queries[0] if alias_queries else None,
+            )
             page_two_queries = list(dict.fromkeys(
-                [primary_query] + (alias_queries[:1] or query_variants[1:2])
+                [primary_query] + (
+                    [page_two_alias] if page_two_alias else query_variants[1:2]
+                )
             ))
             for query in page_two_queries:
                 response = search_fn(search_path, {
