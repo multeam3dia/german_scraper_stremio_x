@@ -1620,6 +1620,38 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertIn("Alpha Beta", page_two_queries)
         self.assertLessEqual(len(page_two_queries), 2)
 
+    def test_page_two_prefers_latin_alias_when_original_script_alias_is_also_present(self):
+        page_two_queries = []
+        japanese_alias = "聲の形"
+        romanized_alias = "Koe no Katachi"
+
+        def fake_get(path, params):
+            if path != "/search/tv":
+                return {}
+            params = params or {}
+            if params.get("language") == "de-DE" and params.get("page", 1) == 2:
+                page_two_queries.append(params.get("query"))
+                return {"results": []}
+            if params.get("language") == "de-DE":
+                return {"results": [{
+                    "id": 801, "name": "Unrelated Result",
+                    "original_name": "Unrelated Result",
+                }]}
+            return {"results": []}
+
+        find_tmdb_match(
+            {
+                "media_type": "series",
+                "provider_title": "Provider Listing",
+                "metadata": {"alternative_titles": [japanese_alias, romanized_alias]},
+            },
+            search_fn=fake_get,
+        )
+        self.assertIn("Provider Listing", page_two_queries)
+        self.assertIn(romanized_alias, page_two_queries)
+        self.assertNotIn(japanese_alias, page_two_queries)
+        self.assertLessEqual(len(page_two_queries), 2)
+
     def test_page_two_prioritizes_provider_alias_over_cleanup_variant(self):
         page_two_queries = []
         alias = "Alpha Beta Romanized"
