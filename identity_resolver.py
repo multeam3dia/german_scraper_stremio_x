@@ -452,12 +452,15 @@ def _search_query_variants(
         )
         aliases.append((alias, norm, script_bonus))
         selected_norm.add(norm)
-    aliases.sort(key=lambda item: (item[2], len(item[0].strip())), reverse=True)
+    # Keep source order within each script family: TMDB/provider alias lists
+    # can already be relevance-ranked, while string length is not evidence that
+    # a title is a better search query. Prefer original-script aliases first,
+    # but reserve the first Latin spelling when one is available.
+    aliases.sort(key=lambda item: item[2] > 0, reverse=True)
 
     # A long list of original-script aliases must not crowd every romanized
-    # spelling out of the bounded search budget. Keep the strongest alias from
-    # each script family when both are available, then fill remaining slots by
-    # the existing script/length ranking.
+    # spelling out of the bounded search budget. Keep the first alias from each
+    # script family when both are available, then preserve source order.
     prioritized_aliases = []
     non_latin_alias = next((item for item in aliases if item[2] > 0), None)
     latin_alias = next((item for item in aliases if item[2] == 0), None)
