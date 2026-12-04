@@ -371,19 +371,19 @@ INVERSE_LANG_LABELS = {v: k for k, v in LANG_LABELS.items()}
 
 
 ANIWORLD_SERIES_PATTERN = re.compile(
-    r"^https?://(www\.)?aniworld\.to/anime/(?:stream/)?[a-zA-Z0-9\\-]+/?$",
+    r"^https?://(www\.)?aniworld\.to/anime/(?:stream/)?[a-zA-Z0-9\-]+/?$",
     re.IGNORECASE,
 )
 
 ANIWORLD_SEASON_PATTERN = re.compile(
     r"^https?://(www\.)?aniworld\.to/anime/(?:stream/)?"
-    r"[a-zA-Z0-9\\-]+/(staffel-\d+|filme)/?$",
+    r"[a-zA-Z0-9\-]+/(staffel-\d+|filme)/?$",
     re.IGNORECASE,
 )
 
 ANIWORLD_EPISODE_PATTERN = re.compile(
     r"^https?://(www\.)?aniworld\.to/anime/(?:stream/)?"
-    r"[a-zA-Z0-9\\-]+/(staffel-\d+/episode-\d+|filme/film-\d+)/?$",
+    r"[a-zA-Z0-9\-]+/(staffel-\d+/episode-\d+|filme/film-\d+)/?$",
     re.IGNORECASE,
 )
 
