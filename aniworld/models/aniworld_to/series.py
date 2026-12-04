@@ -314,6 +314,6 @@ class AniworldSeries:
 
 
 def urlsplit_path_slug(url):
-    path = url.split("?", 1)[0].rstrip("/")
-    parts = path.split("/")
-    return parts[-1] if parts else ""
+    """Return the anime slug for series, season, or episode AniWorld URLs."""
+    match = re.search(r"/anime/(?:stream/)?([^/?#]+)", str(url or ""), re.IGNORECASE)
+    return match.group(1).casefold() if match else ""
