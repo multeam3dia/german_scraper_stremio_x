@@ -28,7 +28,7 @@ except ImportError:
     )
     from aniworld.models.aniworld_to.markup import attributes, class_content, text
 
-SEARCH_URL = "https://aniworld.to/ajax/search"
+SEARCH_URL = "https://aniworld.to/suche"
 RANDOM_URL = "https://aniworld.to/ajax/randomGeneratorSeries"
 NEW_EPISODES_URL = "https://aniworld.to/neue-episoden"
 HOME_URL = "https://aniworld.to"
