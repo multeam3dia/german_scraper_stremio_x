@@ -9,7 +9,7 @@ import os
 import re
 import time
 from threading import Lock
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from ...config import BROWSER_AUTH_LOCK, GLOBAL_SESSION, logger
 
@@ -74,9 +74,7 @@ def ensure_aniworld_login() -> bool:
                             location = response.headers.get("location", "")
                             try:
                                 location_path = urlparse(
-                                    __import__("urllib.parse", fromlist=["urljoin"]).urljoin(
-                                        response.url, location
-                                    )
+                                    urljoin(response.url, location)
                                 ).path
                             except Exception:
                                 location_path = "unavailable"
