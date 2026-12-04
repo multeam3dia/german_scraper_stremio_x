@@ -121,6 +121,14 @@ class AniWorldRedesignTests(unittest.TestCase):
             season.episode_languages[episodes[1].url],
             ("German Sub",),
         )
+        from providers.aniworld import AniWorldProvider
+        from providers.base import ProviderTitle
+        title = ProviderTitle(provider="aniworld", media_type="series", title="Example & Friends", url=SERIES_URL)
+        class SeriesStub:
+            seasons = [season]
+        with patch("providers.aniworld.AniworldSeries", SeriesStub):
+            normalized = AniWorldProvider().get_seasons(title)
+        self.assertEqual(normalized[0].episodes[0].available_languages, ["German Dub", "English Sub"])
         # Parsing the season index must not fetch each episode page.
         self.assertEqual(session.urls, ["https://aniworld.to/anime/example/staffel-1"])
 
