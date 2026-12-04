@@ -6,8 +6,10 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
 
 import random
+from threading import Lock
 import certifi
 from niquests import Session
 from packaging.version import parse as parse_version
@@ -145,6 +147,9 @@ LULUVDO_USER_AGENT = (
 # I already made a lazy-loading wrapper that defers all the __init__.py imports
 # in another branch, but for now I just have to sit through the import time
 # every run, even though the actual fetch only takes about a second
+# Only one Patchright browser login may start at a time (AniWorld + SerienStream).
+BROWSER_AUTH_LOCK = Lock()
+
 GLOBAL_SESSION = Session(
     resolver=["doh+cloudflare://"],
     disable_http3=True,
@@ -370,26 +375,54 @@ INVERSE_LANG_LABELS = {v: k for k, v in LANG_LABELS.items()}
 
 
 ANIWORLD_SERIES_PATTERN = re.compile(
-    r"^https?://(www\.)?aniworld\.to/anime/stream/[a-zA-Z0-9\-]+/?$", re.IGNORECASE
+    r"^https?://(www\.)?aniworld\.to/anime/(?:stream/)?[a-zA-Z0-9\-]+/?$",
+    re.IGNORECASE,
 )
 
-# series slug + (/staffel-N or /filme)
 ANIWORLD_SEASON_PATTERN = re.compile(
-    r"^https?://(www\.)?aniworld\.to/anime/stream/"
-    r"[a-zA-Z0-9\-]+/"
-    r"(staffel-\d+|filme)"
-    r"/?$",
+    r"^https?://(www\.)?aniworld\.to/anime/(?:stream/)?"
+    r"[a-zA-Z0-9\-]+/(staffel-\d+|filme)/?$",
     re.IGNORECASE,
 )
 
 ANIWORLD_EPISODE_PATTERN = re.compile(
-    r"^https?://(www\.)?aniworld\.to/anime/stream/"
-    r"[a-zA-Z0-9\-]+/"  # series slug
-    r"(staffel-\d+/episode-\d+|"  # season/episode
-    r"filme/film-\d+)"  # movie/film
-    r"/?$",
+    r"^https?://(www\.)?aniworld\.to/anime/(?:stream/)?"
+    r"[a-zA-Z0-9\-]+/(staffel-\d+/episode-\d+|filme/film-\d+)/?$",
     re.IGNORECASE,
 )
+
+
+def normalize_aniworld_url(url: str) -> str:
+    """Return the stable internal /anime/stream URL used by our database."""
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("AniWorld URL must be a non-empty string")
+    parsed = urlsplit(url.strip())
+    if parsed.scheme not in {"http", "https"} or parsed.netloc.lower() not in {
+        "aniworld.to", "www.aniworld.to"
+    }:
+        raise ValueError(f"Invalid AniWorld URL: {url}")
+    path = parsed.path.rstrip("/").lower()
+    if not path.startswith("/anime/stream/"):
+        path = path.replace("/anime/", "/anime/stream/", 1)
+    movie = re.fullmatch(r"(/anime/stream/[^/]+)/staffel-0(?:/episode-(\d+))?", path)
+    if movie:
+        path = f"{movie[1]}/filme"
+        if movie[2]:
+            path += f"/film-{movie[2]}"
+    return f"https://aniworld.to{path}"
+
+
+def aniworld_page_url(url: str) -> str:
+    """Map canonical internal URLs onto AniWorld's current public routes."""
+    canonical = normalize_aniworld_url(url)
+    path = urlsplit(canonical).path.replace("/anime/stream/", "/anime/", 1)
+    movie = re.fullmatch(r"(/anime/[^/]+)/filme(?:/film-(\d+))?", path)
+    if movie:
+        path = f"{movie[1]}/staffel-0"
+        if movie[2]:
+            path += f"/episode-{movie[2]}"
+    return f"https://aniworld.to{path}"
+
 
 HANIME_TV_SERIES_PATTERN = re.compile(
     r"^https?://(?:www\.)?hanime\.tv/"

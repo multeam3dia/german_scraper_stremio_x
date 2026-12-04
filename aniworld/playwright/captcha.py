@@ -497,13 +497,13 @@ def _attach_debug_listeners(page, logger) -> None:
     def _on_console(msg):
         try:
             if msg.type in ("error", "warning"):
-                logger.warning(f"[captcha browser console:{msg.type}] {msg.text}")
+                logger.warning("[captcha browser console:%s] browser message suppressed (may contain signed URLs)", msg.type)
         except Exception:
             pass
 
     def _on_pageerror(err):
         try:
-            logger.warning(f"[captcha browser pageerror] {err}")
+            logger.warning("[captcha browser pageerror] browser exception suppressed (may contain signed URLs)")
         except Exception:
             pass
 
@@ -511,7 +511,7 @@ def _attach_debug_listeners(page, logger) -> None:
         try:
             u = resp.url
             if resp.status >= 400 and any(m in u for m in _DEBUG_LOG_HOST_MARKERS):
-                logger.warning(f"[captcha browser response] {resp.status} {u}")
+                logger.warning("[captcha browser response] status=%s host=%s", resp.status, __import__("urllib.parse", fromlist=["urlparse"]).urlparse(u).hostname)
         except Exception:
             pass
 
@@ -520,7 +520,9 @@ def _attach_debug_listeners(page, logger) -> None:
             if any(m in req.url for m in _DEBUG_LOG_HOST_MARKERS):
                 failure = req.failure
                 logger.warning(
-                    f"[captcha browser requestfailed] {req.url} -> {failure}"
+                    "[captcha browser requestfailed] host=%s failure=%s",
+                    __import__("urllib.parse", fromlist=["urlparse"]).urlparse(req.url).hostname,
+                    type(failure).__name__ if failure else "unknown",
                 )
         except Exception:
             pass
@@ -719,7 +721,7 @@ def _click_turnstile(page, logger=None) -> bool:
                 urls = [f.url for f in page.frames]
             except Exception:
                 urls = []
-            logger.warning("No Turnstile iframe found to click; frames=%s" % urls)
+            logger.warning("No Turnstile iframe found to click; frame_hosts=%s", [__import__("urllib.parse", fromlist=["urlparse"]).urlparse(u).hostname for u in urls])
         return False
 
     try:
@@ -1339,6 +1341,7 @@ class _ChallengeSolver:
         self._clicked = {}
         self._last_click = {}
         self._first_seen = {}
+        self._stalled_logged = set()
 
     def ready_to_submit(self, page, logger=None) -> bool:
         kinds = _present_challenge_kinds(page)
@@ -1368,8 +1371,19 @@ class _ChallengeSolver:
                     self._clicked[kind] = True
                     self._last_click[kind] = now
                     page.wait_for_timeout(_random.randint(1500, 2500))
-            elif now - self._last_click.get(kind, 0) > 8:
-                self._clicked[kind] = False
+            elif (
+                now - self._last_click.get(kind, 0) > 8
+                and kind not in self._stalled_logged
+            ):
+                # Re-clicking an unchecked Turnstile widget can reset an
+                # in-progress risk assessment. Keep the original click and
+                # wait for its token instead of repeatedly restarting it.
+                self._stalled_logged.add(kind)
+                if logger:
+                    logger.warning(
+                        "CAPTCHA checkbox was clicked but no token appeared "
+                        "after 8s; waiting without another automatic click."
+                    )
         return all_ready
 
 
@@ -2303,11 +2317,14 @@ def solve_sto_modal(
                         play_path,
                     )
                 except Exception as _e:
-                    logger.debug(f"Provider-button click failed: {_e}")
+                    logger.debug("Provider-button click failed (%s)", type(_e).__name__)
 
             if clicked:
+                # /r?t=... contains a signed, short-lived player token.
+                # Never write the query string (or full URL) to application logs.
                 logger.debug(
-                    f"Clicked provider button ({play_path}) — waiting for Turnstile modal"
+                    "Clicked AniWorld provider button (path=%s) — waiting for Turnstile modal",
+                    _urlparse(play_path).path if play_path else "/r",
                 )
                 page.wait_for_timeout(1500)
                 _remove_ad_overlays(page)
@@ -2365,7 +2382,7 @@ def solve_sto_modal(
                                 final_url = fu
                                 break
                 if final_url:
-                    logger.debug(f"player-iframe URL found: {final_url}")
+                    logger.debug("player-iframe resolved (host=%s)", _urlparse(final_url).hostname)
                     break
 
                 # 2. Any iframe whose netloc differs from the episode site —
@@ -2386,7 +2403,7 @@ def solve_sto_modal(
                             continue  # Turnstile widget, not the provider
                         if weiter_clicked or _is_known_provider_url(fu):
                             final_url = fu
-                            logger.warning(f"Foreign iframe URL found: {final_url}")
+                            logger.warning("Foreign iframe resolved (host=%s)", _urlparse(final_url).hostname)
                             break
                 if final_url:
                     break
@@ -2422,7 +2439,7 @@ def solve_sto_modal(
                             final_url = _u
                             break
                 if final_url:
-                    logger.debug(f"Provider tab URL found: {final_url}")
+                    logger.debug("Provider tab resolved (host=%s)", _urlparse(final_url).hostname)
                     break
 
                 # ── Captcha solving ──────────────────────────────────────────
@@ -2450,7 +2467,7 @@ def solve_sto_modal(
                                 weiter_clicked = True
                             page.wait_for_timeout(1200)
                         except Exception as e:
-                            logger.warning(f"Submit button error: {e}")
+                            logger.warning("Submit button interaction failed (%s)", type(e).__name__)
 
                 _time.sleep(0.8)
 
@@ -2484,7 +2501,7 @@ def solve_sto_modal(
     except Exception as e:
         from ..logger import get_logger
 
-        get_logger(__name__).error(f"Fehler in solve_sto_modal: {e}", exc_info=True)
+        get_logger(__name__).error("Fehler in solve_sto_modal (%s)", type(e).__name__)
         with _captcha_state_lock:
             _captcha_state = None
         return None
