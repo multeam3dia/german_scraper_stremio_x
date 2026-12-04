@@ -69,7 +69,7 @@ class AniworldSeries:
         details = class_content(self._html, "div", "series-desc__extra")
         result = {"regisseur": [], "schauspieler": [], "produzent": [], "land": []}
         for href, label in re.findall(
-            r'<a\\b[^>]*href="/(regisseur|schauspieler|produzent|land)/[^"]+"[^>]*>(.*?)</a>',
+            r'<a\b[^>]*href="/(regisseur|schauspieler|produzent|land)/[^"]+"[^>]*>(.*?)</a>',
             details,
             re.DOTALL,
         ):
@@ -106,7 +106,7 @@ class AniworldSeries:
 
     @property
     def _season_urls(self):
-        nav = re.search(r'<nav\\b[^>]*id=["\']season-nav["\'][^>]*>(.*?)</nav>', self._html, re.DOTALL)
+        nav = re.search(r'<nav\b[^>]*id=["\']season-nav["\'][^>]*>(.*?)</nav>', self._html, re.DOTALL)
         source = nav[1] if nav else self._html
         urls = []
         seen = set()
@@ -169,7 +169,7 @@ class AniworldSeries:
     @property
     def description(self):
         if self.__description is None:
-            match = re.search(r'<span\\b[^>]*\\bdata-desc-body\\b[^>]*>(.*?)</span>', self._html, re.DOTALL)
+            match = re.search(r'<span\b[^>]*\bdata-desc-body\b[^>]*>(.*?)</span>', self._html, re.DOTALL)
             if match:
                 self.__description = text(match[1]) or None
             else:
@@ -180,7 +180,7 @@ class AniworldSeries:
     @property
     def genres(self):
         if self.__genres is None:
-            values = re.findall(r'<a\\b[^>]*href="/genre/[^"]+"[^>]*>(.*?)</a>', self._series_meta, re.DOTALL)
+            values = re.findall(r'<a\b[^>]*href="/genre/[^"]+"[^>]*>(.*?)</a>', self._series_meta, re.DOTALL)
             if not values:
                 values = re.findall(r'<a[^>]*itemprop="genre"[^>]*>(.*?)</a>', self._html, re.DOTALL)
             self.__genres = list(dict.fromkeys(text(value) for value in values if text(value)))
@@ -189,9 +189,9 @@ class AniworldSeries:
     @property
     def release_year(self):
         if self.__release_year is None:
-            years = re.findall(r'href=["\']/jahr/(\\d{4})["\']', self._series_meta)
+            years = re.findall(r'href=["\']/jahr/(\d{4})["\']', self._series_meta)
             if not years:
-                years = re.findall(r'href=["\'][^"\']*/(\\d{4})["\'][^>]*>(?:\\s*)\\d{4}', self._html)
+                years = re.findall(r'href=["\'][^"\']*/(\d{4})["\'][^>]*>(?:\s*)\d{4}', self._html)
             years = list(dict.fromkeys(years))
             self.__release_year = "-".join(years) or None
         return self.__release_year
@@ -200,7 +200,7 @@ class AniworldSeries:
     def poster_url(self):
         if self.__poster_url is None:
             poster_block = class_content(self._html, "div", "series-hero__poster")
-            image = re.search(r"<img\\b[^>]*>", poster_block)
+            image = re.search(r"<img\b[^>]*>", poster_block)
             if image:
                 attrs = attributes(image[0])
                 source = attrs.get("data-src") or attrs.get("src")
@@ -244,30 +244,30 @@ class AniworldSeries:
     @property
     def age_rating(self):
         if self.__age_rating is None:
-            match = re.search(r"\\bFSK\\s+(\\d+)", self._series_meta)
+            match = re.search(r"\bFSK\s+(\d+)", self._series_meta)
             if not match:
-                match = re.search(r'data-fsk=["\'](\\d+)["\']', self._html)
+                match = re.search(r'data-fsk=["\'](\d+)["\']', self._html)
             self.__age_rating = match[1] if match else None
         return self.__age_rating
 
     @property
     def rating(self):
         if self.__rating is None:
-            match = re.search(r'title=["\'](\\d{1,3})\\s*%\\s+von\\b', self._series_meta)
+            match = re.search(r'title=["\'](\d{1,3})\s*%\s+von\b', self._series_meta)
             if match:
                 self.__rating = f"{match[1]}%"
             else:
-                value = re.search(r'itemprop="ratingValue"[^>]*>\\s*([^<]+)', self._html)
-                best = re.search(r'itemprop="bestRating"[^>]*>\\s*([^<]+)', self._html)
+                value = re.search(r'itemprop="ratingValue"[^>]*>\s*([^<]+)', self._html)
+                best = re.search(r'itemprop="bestRating"[^>]*>\s*([^<]+)', self._html)
                 self.__rating = f"{value[1].strip()}/{best[1].strip()}" if value and best else (value[1].strip() if value else None)
         return self.__rating
 
     @property
     def imdb(self):
         if self.__imdb is None:
-            match = re.search(r"imdb\\.com/title/(tt\\d+)", self._series_meta or self._html)
+            match = re.search(r"imdb\.com/title/(tt\d+)", self._series_meta or self._html)
             if not match:
-                match = re.search(r'data-imdb=["\'](tt\\d+)["\']', self._html)
+                match = re.search(r'data-imdb=["\'](tt\d+)["\']', self._html)
             self.__imdb = match[1] if match else None
         return self.__imdb
 
