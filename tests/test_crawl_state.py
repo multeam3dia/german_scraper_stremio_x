@@ -3,9 +3,12 @@
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 
 import catalog_db
+from providers.base import ProviderTitle
+from providers.crawler import crawl_provider
 from providers.crawl_state import (
     load_provider_url_state,
     touch_provider_url,
@@ -80,6 +83,56 @@ class CrawlStateTests(unittest.TestCase):
             record["metadata"]["poster_url"],
             "https://aniworld.to/media/example-poster.jpg",
         )
+        self.assertEqual(record["metadata"]["description"], "Existing synopsis")
+
+    def test_index_only_crawl_refreshes_cover_for_known_url_without_detail_fetch(self):
+        provider_url = "https://aniworld.to/anime/stream/example"
+        poster_url = "https://aniworld.to/media/example-poster.jpg"
+        catalog_db.record_discovery(
+            "series",
+            "tt1234567",
+            "aniworld",
+            "Example Show",
+            provider_url=provider_url,
+            metadata={"description": "Existing synopsis"},
+        )
+
+        class Session:
+            request_count = 1
+
+        class Guard:
+            def __enter__(self):
+                return Session()
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                return False
+
+        class Provider:
+            provider_id = "aniworld"
+            supported_media_types = ("series",)
+            catalog_scan_complete = True
+
+            def iter_catalog(self, session=None):
+                yield ProviderTitle(
+                    provider="aniworld",
+                    media_type="series",
+                    title="Example Show",
+                    url=provider_url,
+                    poster_url=poster_url,
+                )
+
+            def get_title(self, url, session=None):
+                raise AssertionError("index-only crawl must not fetch detail pages")
+
+        with patch("providers.crawler.CrawlGuard", return_value=Guard()):
+            result = crawl_provider(Provider(), index_only=True)
+
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["known_urls_skipped"], 1)
+        self.assertEqual(result["detail_pages_attempted"], 0)
+        self.assertTrue(result["availability_reconciliation"]["skipped"])
+        record = catalog_db.get_catalog_titles("series")[0]
+        self.assertEqual(record["metadata"]["poster_url"], poster_url)
         self.assertEqual(record["metadata"]["description"], "Existing synopsis")
 
     def test_unresolved_urls_are_loaded_with_retry_metadata(self):
