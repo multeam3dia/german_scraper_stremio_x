@@ -497,13 +497,13 @@ def _attach_debug_listeners(page, logger) -> None:
     def _on_console(msg):
         try:
             if msg.type in ("error", "warning"):
-                logger.warning(f"[captcha browser console:{msg.type}] {msg.text}")
+                logger.warning("[captcha browser console:%s] browser message suppressed (may contain signed URLs)", msg.type)
         except Exception:
             pass
 
     def _on_pageerror(err):
         try:
-            logger.warning(f"[captcha browser pageerror] {err}")
+            logger.warning("[captcha browser pageerror] browser exception suppressed (may contain signed URLs)")
         except Exception:
             pass
 
@@ -511,7 +511,7 @@ def _attach_debug_listeners(page, logger) -> None:
         try:
             u = resp.url
             if resp.status >= 400 and any(m in u for m in _DEBUG_LOG_HOST_MARKERS):
-                logger.warning(f"[captcha browser response] {resp.status} {u}")
+                logger.warning("[captcha browser response] status=%s host=%s", resp.status, __import__("urllib.parse", fromlist=["urlparse"]).urlparse(u).hostname)
         except Exception:
             pass
 
@@ -520,7 +520,9 @@ def _attach_debug_listeners(page, logger) -> None:
             if any(m in req.url for m in _DEBUG_LOG_HOST_MARKERS):
                 failure = req.failure
                 logger.warning(
-                    f"[captcha browser requestfailed] {req.url} -> {failure}"
+                    "[captcha browser requestfailed] host=%s failure=%s",
+                    __import__("urllib.parse", fromlist=["urlparse"]).urlparse(req.url).hostname,
+                    type(failure).__name__ if failure else "unknown",
                 )
         except Exception:
             pass
@@ -719,7 +721,7 @@ def _click_turnstile(page, logger=None) -> bool:
                 urls = [f.url for f in page.frames]
             except Exception:
                 urls = []
-            logger.warning("No Turnstile iframe found to click; frames=%s" % urls)
+            logger.warning("No Turnstile iframe found to click; frame_hosts=%s", [__import__("urllib.parse", fromlist=["urlparse"]).urlparse(u).hostname for u in urls])
         return False
 
     try:
@@ -2465,7 +2467,7 @@ def solve_sto_modal(
                                 weiter_clicked = True
                             page.wait_for_timeout(1200)
                         except Exception as e:
-                            logger.warning(f"Submit button error: {e}")
+                            logger.warning("Submit button interaction failed (%s)", type(e).__name__)
 
                 _time.sleep(0.8)
 
@@ -2499,7 +2501,7 @@ def solve_sto_modal(
     except Exception as e:
         from ..logger import get_logger
 
-        get_logger(__name__).error(f"Fehler in solve_sto_modal: {e}", exc_info=True)
+        get_logger(__name__).error("Fehler in solve_sto_modal (%s)", type(e).__name__)
         with _captcha_state_lock:
             _captcha_state = None
         return None
