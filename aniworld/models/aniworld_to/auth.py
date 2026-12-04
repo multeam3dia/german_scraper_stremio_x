@@ -11,7 +11,7 @@ import time
 from threading import Lock
 from urllib.parse import urlparse
 
-from ...config import GLOBAL_SESSION, logger
+from ...config import BROWSER_AUTH_LOCK, GLOBAL_SESSION, logger
 
 _LOGIN_URL = "https://aniworld.to/login"
 _REFRESH_AFTER = 75 * 60  # Refresh before the site's usual ~2-hour session expiry.
@@ -37,7 +37,7 @@ def ensure_aniworld_login() -> bool:
         )
         return False
 
-    with _login_lock:
+    with _login_lock, BROWSER_AUTH_LOCK:
         now = time.monotonic()
         if _last_success and now - _last_success < _REFRESH_AFTER:
             return True
