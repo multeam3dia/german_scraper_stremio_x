@@ -59,6 +59,29 @@ class CrawlStateTests(unittest.TestCase):
         self.assertIsNotNone(row["last_checked_at"])
         self.assertIsNone(row["last_error"])
 
+    def test_touch_known_url_refreshes_missing_poster_metadata_from_index(self):
+        catalog_db.record_discovery(
+            "series",
+            "tt1234567",
+            "aniworld",
+            "Example Show",
+            provider_url="https://aniworld.to/anime/stream/example",
+            metadata={"description": "Existing synopsis"},
+        )
+
+        touch_provider_url(
+            "aniworld",
+            "https://aniworld.to/anime/stream/example",
+            poster_url="https://aniworld.to/media/example-poster.jpg",
+        )
+
+        record = catalog_db.get_catalog_titles("series")[0]
+        self.assertEqual(
+            record["metadata"]["poster_url"],
+            "https://aniworld.to/media/example-poster.jpg",
+        )
+        self.assertEqual(record["metadata"]["description"], "Existing synopsis")
+
     def test_unresolved_urls_are_loaded_with_retry_metadata(self):
         catalog_db.record_unresolved_title(
             "serienstream",
