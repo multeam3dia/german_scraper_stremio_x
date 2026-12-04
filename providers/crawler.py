@@ -98,7 +98,7 @@ def crawl_provider(
                     continue
 
                 if url in known_urls:
-                    touch_provider_url(provider.provider_id, url)
+                    touch_provider_url(provider.provider_id, url, poster_url=reference.poster_url)
                     skipped_known += 1
                     continue
 
