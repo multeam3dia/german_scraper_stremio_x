@@ -149,6 +149,11 @@ class AniworldSeries:
                 end = self._html.find("</h1>", start) if start >= 0 else -1
                 heading = self._html[start:end] if start >= 0 and end >= 0 else ""
             match = re.search(r'data-alternativetitles=["\']([^"\']*)["\']', heading)
+            if not match:
+                match = re.search(
+                    r'data-alternativetitles=["\\']([^"\\']*)["\\']',
+                    self._html,
+                )
             values, seen = [], set()
             if match:
                 for raw in unescape(match[1]).split(","):
