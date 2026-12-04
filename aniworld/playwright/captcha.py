@@ -2306,8 +2306,11 @@ def solve_sto_modal(
                     logger.debug(f"Provider-button click failed: {_e}")
 
             if clicked:
+                # /r?t=... contains a signed, short-lived player token.
+                # Never write the query string (or full URL) to application logs.
                 logger.debug(
-                    f"Clicked provider button ({play_path}) — waiting for Turnstile modal"
+                    "Clicked AniWorld provider button (path=%s) — waiting for Turnstile modal",
+                    _urlparse(play_path).path if play_path else "/r",
                 )
                 page.wait_for_timeout(1500)
                 _remove_ad_overlays(page)
