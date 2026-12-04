@@ -20,8 +20,11 @@ class AniWorldAdapterTests(unittest.TestCase):
         class Response:
             text = html
 
+            def raise_for_status(self):
+                return None
+
         class Session:
-            def get(self, url):
+            def get(self, url, **kwargs):
                 return Response()
 
         series = AniworldSeries(
