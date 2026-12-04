@@ -6,7 +6,7 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
-from aniworld.config import GLOBAL_SESSION, logger
+from aniworld.config import GLOBAL_SESSION, logger, normalize_aniworld_url
 
 
 class _AniWorldIndexParser(HTMLParser):
@@ -22,10 +22,13 @@ class _AniWorldIndexParser(HTMLParser):
             parsed = urlparse(urljoin("https://aniworld.to/", href))
             if (
                 parsed.hostname in {"aniworld.to", "www.aniworld.to"}
-                and re.fullmatch(r"/anime/stream/[A-Za-z0-9-]+/?", parsed.path)
+                and re.fullmatch(r"/anime/(?:stream/)?[A-Za-z0-9-]+/?", parsed.path)
             ):
+                canonical_url = normalize_aniworld_url(
+                    f"https://aniworld.to{parsed.path}"
+                )
                 self.current = {
-                    "url": f"https://aniworld.to{parsed.path}",
+                    "url": canonical_url,
                     "title_attr": attrs.get("title") or attrs.get("aria-label") or "",
                     "alt": "",
                     "poster_url": "",
