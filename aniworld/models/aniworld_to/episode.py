@@ -162,20 +162,43 @@ class AniworldEpisode:
     @property
     def provider_url(self):
         if self.__provider_url is None:
-            from urllib.parse import urlparse
+            redirect_url = self.redirect_url
+            response = GLOBAL_SESSION.get(redirect_url, timeout=15)
+            response.raise_for_status()
+            resolved_url = str(response.url or "").strip()
+            parsed_provider = urlparse(resolved_url)
+            redirect = urlparse(redirect_url)
 
-            self.__provider_url = GLOBAL_SESSION.get(self.redirect_url).url
-            parsed_provider = urlparse((self.__provider_url or "").strip())
-            redirect_netloc = urlparse(self.redirect_url).netloc
+            # The redesigned AniWorld player uses /r? links whose token is
+            # consumed by the in-page player JavaScript. A normal HTTP GET
+            # remains on aniworld.to; use the existing browser modal solver to
+            # click the exact matching data-play-url button and capture the
+            # resulting provider iframe URL.
             if (
-                not parsed_provider.scheme
+                parsed_provider.hostname in {"aniworld.to", "www.aniworld.to"}
+                and redirect.hostname in {"aniworld.to", "www.aniworld.to"}
+                and redirect.path == "/r"
+            ):
+                from ...playwright.captcha import solve_sto_modal
+
+                resolved_url = solve_sto_modal(
+                    self.url,
+                    self.selected_provider,
+                    self.selected_language,
+                    redirect_url=redirect_url,
+                ) or ""
+
+            parsed_provider = urlparse(resolved_url)
+            if (
+                parsed_provider.scheme not in {"http", "https"}
                 or not parsed_provider.netloc
-                or parsed_provider.netloc == redirect_netloc
+                or parsed_provider.hostname in {"aniworld.to", "www.aniworld.to"}
             ):
                 raise ValueError(
                     f"Failed to resolve provider URL for {self.selected_provider} "
-                    f"from redirect {self.redirect_url}"
+                    f"from AniWorld player"
                 )
+            self.__provider_url = resolved_url
         return self.__provider_url
 
     @property
