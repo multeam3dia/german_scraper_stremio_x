@@ -28,7 +28,7 @@ def class_content(html, tag, class_name):
 def language_flags(html):
     """Yield the language flag keys represented by current language chips."""
     for kind, chip in re.findall(
-        r'<span\b[^>]*class=["'][^"']*\blang-chip\s+lang-chip--(dub|sub)\b[^"']*["'][^>]*>(.*?)</span>',
+        r"""<span\b[^>]*class=["'][^"']*\blang-chip\s+lang-chip--(dub|sub)\b[^"']*["'][^>]*>(.*?)</span>""",
         html or "",
         re.DOTALL,
     ):
