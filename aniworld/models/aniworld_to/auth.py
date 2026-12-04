@@ -108,7 +108,7 @@ def ensure_aniworld_login() -> bool:
                 copied = 0
                 for cookie in context.cookies():
                     domain = (cookie.get("domain") or "").lstrip(".").lower()
-                    if "aniworld." not in domain:
+                    if domain != "aniworld.to":
                         continue
                     GLOBAL_SESSION.cookies.set(
                         cookie["name"],
