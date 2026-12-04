@@ -483,8 +483,10 @@ class AniworldEpisode:
         if german_match:
             from .markup import text
             return text(german_match.group(1)) or None
-
-        return None
+        legacy = re.search(
+            r'<span[^>]*class="episodeGermanTitle"[^>]*>([^<]*)', html
+        )
+        return unescape(legacy.group(1)).strip() if legacy else None
 
     def __extract_title_en(self):
         """
@@ -505,8 +507,10 @@ class AniworldEpisode:
         if english_match:
             from .markup import text
             return text(english_match.group(1)) or None
-
-        return None
+        legacy = re.search(
+            r'<small[^>]*class="episodeEnglishTitle"[^>]*>([^<]*)', html
+        )
+        return unescape(legacy.group(1)).strip() if legacy else None
 
     def provider_link(self, language=None, provider=None):
         """
