@@ -62,14 +62,31 @@ def ensure_aniworld_login() -> bool:
                 context = handle.context
                 _inject_session_cookies(context, _LOGIN_URL)
                 page = context.new_page()
+                login_responses = []
+
+                def record_login_response(response):
+                    try:
+                        request = response.request
+                        if (
+                            request.method.upper() == "POST"
+                            and urlparse(response.url).path.rstrip("/") == "/login"
+                        ):
+                            login_responses.append(
+                                {"status": response.status, "method": request.method.upper()}
+                            )
+                    except Exception:
+                        pass
+
+                page.on("response", record_login_response)
                 page.goto(
                     _LOGIN_URL,
                     wait_until="domcontentloaded",
                     timeout=20000,
                 )
 
-                # The site labels this field as an e-mail address; accept both
-                # email and text inputs because its markup may vary by release.
+                # Keep the same form discovery and submission strategy as the
+                # proven SerienStream login. AniWorld's current page labels the
+                # account field as an e-mail address.
                 login_form = page.locator('form:has(input[type="password"])').first
                 email_field = login_form.locator(
                     'input[type="email"], input[name*="mail" i], '
@@ -97,8 +114,10 @@ def ensure_aniworld_login() -> bool:
                 page.wait_for_timeout(500)
 
                 current_path = urlparse(page.url).path.rstrip("/")
-                password_field_visible = (
-                    page.locator('input[type="password"]:visible').count() > 0
+                # Match SerienStream's success gate exactly: the login route
+                # must have changed and the password field must be gone.
+                password_field_remaining = (
+                    page.locator('input[type="password"]').count() > 0
                 )
                 browser_cookies = context.cookies()
                 aniworld_cookies = [
@@ -107,9 +126,31 @@ def ensure_aniworld_login() -> bool:
                     if (cookie.get("domain") or "").lstrip(".").lower()
                     == "aniworld.to"
                 ]
-                if current_path == "/login" or password_field_visible:
-                    # Report only structural state and cookie NAMES. Never log
-                    # the current URL/query, credentials, or cookie values.
+                if current_path == "/login" or password_field_remaining:
+                    # Log only non-sensitive form structure and HTTP status.
+                    # Never log field values, full URLs, credentials or cookies.
+                    form_diagnostics = {}
+                    try:
+                        form_diagnostics = login_form.evaluate(
+                            """form => ({
+                                action_path: (() => {
+                                    try { return new URL(form.action, location.href).pathname; }
+                                    catch (_) { return "unknown"; }
+                                })(),
+                                method: (form.method || "get").toUpperCase(),
+                                inputs: Array.from(form.querySelectorAll("input")).map(input => ({
+                                    type: (input.type || "text").toLowerCase(),
+                                    has_name: Boolean(input.name),
+                                    required: Boolean(input.required),
+                                    autocomplete: input.autocomplete || ""
+                                })),
+                                submit_controls: form.querySelectorAll(
+                                    'button[type="submit"], input[type="submit"], button:not([type])'
+                                ).length
+                            })"""
+                        )
+                    except Exception:
+                        form_diagnostics = {"inspection": "unavailable"}
                     alert_count = 0
                     try:
                         alert_count = page.locator(
@@ -125,11 +166,13 @@ def ensure_aniworld_login() -> bool:
                         }
                     )
                     logger.warning(
-                        "AniWorld login not confirmed (path=%s, visible_password=%s, "
-                        "alert_elements=%d, cookie_names=%s).",
+                        "AniWorld login not confirmed (path=%s, password_field_remaining=%s, "
+                        "alerts=%d, form=%s, post_responses=%s, cookie_names=%s).",
                         current_path or "/",
-                        password_field_visible,
+                        password_field_remaining,
                         alert_count,
+                        form_diagnostics,
+                        login_responses,
                         cookie_names,
                     )
                     return False
