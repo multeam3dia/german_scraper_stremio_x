@@ -578,28 +578,23 @@ def fetch_genres():
 
 
 def fetch_genre_animes(slug, page=1):
-    """Fetch one page of a genre listing.
-
-    Returns {"results": [...], "has_more": bool} or None on error.
-    """
-    url = f"{HOME_URL}/genre/{quote(slug)}"
+    """Fetch one page of an AniWorld genre listing in the current layout."""
+    url = f"{HOME_URL}/genre/{quote(slug, safe='')}"
     if page > 1:
-        url = f"{url}/{page}"
+        url = f"{url}?page={page}"
 
     try:
-        response = GLOBAL_SESSION.get(url)
+        response = GLOBAL_SESSION.get(url, timeout=15)
         response.raise_for_status()
-    except Exception as e:
-        logger.error(f"Failed to fetch genre '{slug}' page {page}: {e}")
+    except Exception as exc:
+        logger.error("Failed to fetch genre %r page %s: %s", slug, page, exc)
         return None
 
-    html = response.text
-    # Everything before the list is navigation, cut it off so only cards match
-    start = html.find('class="seriesListContainer')
-    results = _parse_cover_items(html[start:] if start != -1 else html)
-    # The pager only links to the next page while there is one
-    has_more = f"/genre/{slug}/{page + 1}" in html
-    return {"results": results, "has_more": has_more}
+    html = response.text or ""
+    return {
+        "results": _parse_aniworld_cards(html) or _parse_cover_items(html),
+        "has_more": bool(re.search(r'<a\\b[^>]*\\brel="next"', html)),
+    }
 
 
 def fetch_new_animes():
