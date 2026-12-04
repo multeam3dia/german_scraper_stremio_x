@@ -265,6 +265,25 @@ Only the values \"1\", \"true\", \"yes\" and \"on\" (case-insensitive) enable it
 Re-enabling does not fix the integration; expect lookup failures until the
 Kinox search configuration and provider code have been repaired.
 
+## Optional AniWorld account login
+
+The addon can sign in to AniWorld automatically before an AniWorld stream
+lookup. Configure these container environment variables:
+
+- `ANIWORLD_EMAIL`: the e-mail address used for the AniWorld account.
+- `ANIWORLD_PASSWORD`: the account password.
+
+For compatibility, `ANIWORLD_USERNAME` is also accepted as an alias for
+`ANIWORLD_EMAIL`. The login is attempted only when both values are set.
+Successful session cookies are kept in the running process, refreshed
+periodically, and shared with HTTP requests and browser contexts. Credentials
+and cookies are never written to the repository or logged. If login fails or
+the variables are absent, the existing provider/CAPTCHA flow continues.
+
+Treat the password as a secret. Prefer Dockhand's secret/environment facilities
+where available, and do not publish it in a compose file or logs. Automatic
+login does not guarantee that AniWorld will stop presenting CAPTCHA challenges.
+
 ## Optional SerienStream account login
 
 The addon can optionally sign in to SerienStream automatically before a
