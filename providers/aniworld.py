@@ -152,6 +152,7 @@ class AniWorldProvider(BaseProvider):
                     title=getattr(episode, "_AniworldEpisode__title_de", None) or None,
                     title_original=getattr(episode, "_AniworldEpisode__title_en", None) or None,
                     is_movie=bool(getattr(episode, "is_movie", False) or is_movies),
+                    available_languages=list(getattr(season, "episode_languages", {}).get(str(episode.url), ())),
                 ))
             result.append(ProviderSeason(
                 provider=self.provider_id,
