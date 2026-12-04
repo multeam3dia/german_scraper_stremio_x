@@ -68,7 +68,7 @@ class FakeSession:
         self.mapping = mapping
         self.urls = []
 
-    def get(self, url):
+    def get(self, url, **kwargs):
         self.urls.append(url)
         return FakeResponse(self.mapping[url])
 
@@ -125,7 +125,8 @@ class AniWorldRedesignTests(unittest.TestCase):
         from providers.base import ProviderTitle
         title = ProviderTitle(provider="aniworld", media_type="series", title="Example & Friends", url=SERIES_URL)
         class SeriesStub:
-            seasons = [season]
+            def __init__(self, url):
+                self.seasons = [season]
         with patch("providers.aniworld.AniworldSeries", SeriesStub):
             normalized = AniWorldProvider().get_seasons(title)
         self.assertEqual(normalized[0].episodes[0].available_languages, ["German Dub", "English Sub"])
