@@ -44,7 +44,7 @@ def ensure_aniworld_login() -> bool:
         if _last_attempt and now - _last_attempt < _RETRY_AFTER_FAILURE:
             return False
         _last_attempt = now
-        print("SERIENSTREAM-AUTH: automatic login attempt started", flush=True)
+        print("ANIWORLD-AUTH: automatic login attempt started", flush=True)
 
         handle = None
         try:
