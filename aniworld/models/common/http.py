@@ -6,6 +6,10 @@ check that raises a readable error instead of silently parsing a challenge
 page.
 """
 
+import os
+import re
+from urllib.parse import urljoin, urlsplit
+
 try:
     from ...config import GLOBAL_SESSION
 except ImportError:
