@@ -698,7 +698,7 @@ class AniworldEpisode:
         # for older pages and cached HTML fixtures.
         from .markup import attributes
 
-        for button in re.findall(r"<button\\b[^>]*>", self._html, re.IGNORECASE):
+        for button in re.findall(r"<button\b[^>]*>", self._html, re.IGNORECASE):
             attrs = attributes(button)
             lang_key = str(attrs.get("data-language-id") or attrs.get("data-lang-key") or "")
             provider = str(attrs.get("data-provider-name") or "").strip()
@@ -714,12 +714,12 @@ class AniworldEpisode:
             return dict(result)
 
         li_pattern = re.compile(
-            r'<li\\s+[^>]*data-lang-key="(?P<key>\\d+)"[^>]*>(?P<content>.*?)</li>',
+            r'<li\s+[^>]*data-lang-key="(?P<key>\d+)"[^>]*>(?P<content>.*?)</li>',
             re.DOTALL,
         )
         h4_pattern = re.compile(r"<h4>(.*?)</h4>", re.DOTALL)
         a_pattern = re.compile(
-            r'<a\\s+[^>]*class="watchEpisode"[^>]*href="([^"]+)"', re.DOTALL
+            r'<a\s+[^>]*class="watchEpisode"[^>]*href="([^"]+)"', re.DOTALL
         )
 
         for match in li_pattern.finditer(self._html):
