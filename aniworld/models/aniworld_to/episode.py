@@ -3,7 +3,7 @@ import re
 from collections import defaultdict
 from html import unescape
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from ...config import (
     ANIWORLD_EPISODE_PATTERN,
@@ -693,44 +693,47 @@ class AniworldEpisode:
 
         result = defaultdict(dict)
 
-        # Pattern to find <li data-lang-key="...">...</li>
+        # Current AniWorld player markup uses one button per hoster. The
+        # previous data-lang-key / .watchEpisode list is retained as fallback
+        # for older pages and cached HTML fixtures.
+        from .markup import attributes
+
+        for button in re.findall(r"<button\\b[^>]*>", self._html, re.IGNORECASE):
+            attrs = attributes(button)
+            lang_key = str(attrs.get("data-language-id") or attrs.get("data-lang-key") or "")
+            provider = str(attrs.get("data-provider-name") or "").strip()
+            play_url = str(attrs.get("data-play-url") or "").strip()
+            if lang_key not in LANG_KEY_MAP or not provider or not play_url:
+                continue
+            if play_url.startswith(("javascript:", "#")):
+                continue
+            audio, subtitles = LANG_KEY_MAP[lang_key]
+            result[(audio, subtitles)][provider] = urljoin(self.url, play_url)
+
+        if result:
+            return dict(result)
+
         li_pattern = re.compile(
-            r'<li\s+[^>]*data-lang-key="(?P<key>\d+)"[^>]*>(?P<content>.*?)</li>',
+            r'<li\\s+[^>]*data-lang-key="(?P<key>\\d+)"[^>]*>(?P<content>.*?)</li>',
             re.DOTALL,
         )
-        # Pattern to find <h4>Provider</h4>
         h4_pattern = re.compile(r"<h4>(.*?)</h4>", re.DOTALL)
-        # Pattern to find <a class="watchEpisode" href="...">
         a_pattern = re.compile(
-            r'<a\s+[^>]*class="watchEpisode"[^>]*href="([^"]+)"', re.DOTALL
+            r'<a\\s+[^>]*class="watchEpisode"[^>]*href="([^"]+)"', re.DOTALL
         )
 
         for match in li_pattern.finditer(self._html):
             lang_key = match.group("key")
             if lang_key not in LANG_KEY_MAP:
                 continue
-
-            audio, subtitles = LANG_KEY_MAP[lang_key]
             content = match.group("content")
-
-            # Extract provider name
             h4_match = h4_pattern.search(content)
-            if not h4_match:
-                continue
-            provider = h4_match.group(1).strip()
-
-            # Extract URL
             a_match = a_pattern.search(content)
-            if not a_match:
+            if not h4_match or not a_match:
                 continue
-            href = a_match.group(1)
-
-            # Build absolute URL
-            parsed_url = urlparse(self.url)
-            domain = f"{parsed_url.scheme}://{parsed_url.netloc}"
-            url = f"{domain}{href}"
-
-            result[(audio, subtitles)][provider] = url
+            audio, subtitles = LANG_KEY_MAP[lang_key]
+            provider = h4_match.group(1).strip()
+            result[(audio, subtitles)][provider] = urljoin(self.url, a_match.group(1))
 
         return dict(result)
 
