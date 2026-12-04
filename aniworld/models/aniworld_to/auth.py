@@ -97,19 +97,47 @@ def ensure_aniworld_login() -> bool:
                 page.wait_for_timeout(500)
 
                 current_path = urlparse(page.url).path.rstrip("/")
-                if current_path == "/login" or page.locator('input[type="password"]').count():
+                password_field_visible = (
+                    page.locator('input[type="password"]:visible').count() > 0
+                )
+                browser_cookies = context.cookies()
+                aniworld_cookies = [
+                    cookie
+                    for cookie in browser_cookies
+                    if (cookie.get("domain") or "").lstrip(".").lower()
+                    == "aniworld.to"
+                ]
+                if current_path == "/login" or password_field_visible:
+                    # Report only structural state and cookie NAMES. Never log
+                    # the current URL/query, credentials, or cookie values.
+                    alert_count = 0
+                    try:
+                        alert_count = page.locator(
+                            '[role="alert"], .alert-danger, .error, .help-block'
+                        ).count()
+                    except Exception:
+                        pass
+                    cookie_names = sorted(
+                        {
+                            str(cookie.get("name") or "")
+                            for cookie in aniworld_cookies
+                            if cookie.get("name")
+                        }
+                    )
                     logger.warning(
-                        "AniWorld login was not confirmed; check the credentials "
-                        "or whether the site presented a verification challenge."
+                        "AniWorld login not confirmed (path=%s, visible_password=%s, "
+                        "alert_elements=%d, cookie_names=%s).",
+                        current_path or "/",
+                        password_field_visible,
+                        alert_count,
+                        cookie_names,
                     )
                     return False
 
                 _sync_session_user_agent(page)
                 copied = 0
-                for cookie in context.cookies():
+                for cookie in aniworld_cookies:
                     domain = (cookie.get("domain") or "").lstrip(".").lower()
-                    if domain != "aniworld.to":
-                        continue
                     GLOBAL_SESSION.cookies.set(
                         cookie["name"],
                         cookie["value"],
