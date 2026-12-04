@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 from urllib.parse import urlsplit
 
 import random
+from threading import Lock
 import certifi
 from niquests import Session
 from packaging.version import parse as parse_version
@@ -146,6 +147,9 @@ LULUVDO_USER_AGENT = (
 # I already made a lazy-loading wrapper that defers all the __init__.py imports
 # in another branch, but for now I just have to sit through the import time
 # every run, even though the actual fetch only takes about a second
+# Only one Patchright browser login may start at a time (AniWorld + SerienStream).
+BROWSER_AUTH_LOCK = Lock()
+
 GLOBAL_SESSION = Session(
     resolver=["doh+cloudflare://"],
     disable_http3=True,
