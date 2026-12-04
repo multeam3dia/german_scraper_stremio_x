@@ -593,7 +593,7 @@ def fetch_genre_animes(slug, page=1):
     html = response.text or ""
     return {
         "results": _parse_aniworld_cards(html) or _parse_cover_items(html),
-        "has_more": bool(re.search(r'<a\\b[^>]*\\brel="next"', html)),
+        "has_more": bool(re.search(r'<a\b[^>]*\brel="next"', html)),
     }
 
 
