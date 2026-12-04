@@ -49,6 +49,7 @@ class ProviderEpisode:
     title_original: str | None = None
     is_movie: bool = False
     variants: list[ProviderVariant] = field(default_factory=list)
+    available_languages: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         result = asdict(self)
