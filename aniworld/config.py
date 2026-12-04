@@ -371,19 +371,19 @@ INVERSE_LANG_LABELS = {v: k for k, v in LANG_LABELS.items()}
 
 
 ANIWORLD_SERIES_PATTERN = re.compile(
-    r"^https?://(www\\.)?aniworld\\.to/anime/(?:stream/)?[a-zA-Z0-9\\-]+/?$",
+    r"^https?://(www\.)?aniworld\.to/anime/(?:stream/)?[a-zA-Z0-9\\-]+/?$",
     re.IGNORECASE,
 )
 
 ANIWORLD_SEASON_PATTERN = re.compile(
-    r"^https?://(www\\.)?aniworld\\.to/anime/(?:stream/)?"
-    r"[a-zA-Z0-9\\-]+/(staffel-\\d+|filme)/?$",
+    r"^https?://(www\.)?aniworld\.to/anime/(?:stream/)?"
+    r"[a-zA-Z0-9\\-]+/(staffel-\d+|filme)/?$",
     re.IGNORECASE,
 )
 
 ANIWORLD_EPISODE_PATTERN = re.compile(
-    r"^https?://(www\\.)?aniworld\\.to/anime/(?:stream/)?"
-    r"[a-zA-Z0-9\\-]+/(staffel-\\d+/episode-\\d+|filme/film-\\d+)/?$",
+    r"^https?://(www\.)?aniworld\.to/anime/(?:stream/)?"
+    r"[a-zA-Z0-9\\-]+/(staffel-\d+/episode-\d+|filme/film-\d+)/?$",
     re.IGNORECASE,
 )
 
@@ -400,7 +400,7 @@ def normalize_aniworld_url(url: str) -> str:
     path = parsed.path.rstrip("/").lower()
     if not path.startswith("/anime/stream/"):
         path = path.replace("/anime/", "/anime/stream/", 1)
-    movie = re.fullmatch(r"(/anime/stream/[^/]+)/staffel-0(?:/episode-(\\d+))?", path)
+    movie = re.fullmatch(r"(/anime/stream/[^/]+)/staffel-0(?:/episode-(\d+))?", path)
     if movie:
         path = f"{movie[1]}/filme"
         if movie[2]:
@@ -412,7 +412,7 @@ def aniworld_page_url(url: str) -> str:
     """Map canonical internal URLs onto AniWorld's current public routes."""
     canonical = normalize_aniworld_url(url)
     path = urlsplit(canonical).path.replace("/anime/stream/", "/anime/", 1)
-    movie = re.fullmatch(r"(/anime/[^/]+)/filme(?:/film-(\\d+))?", path)
+    movie = re.fullmatch(r"(/anime/[^/]+)/filme(?:/film-(\d+))?", path)
     if movie:
         path = f"{movie[1]}/staffel-0"
         if movie[2]:
