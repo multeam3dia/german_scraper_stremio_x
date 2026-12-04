@@ -58,7 +58,7 @@ def get_saved_login_player(redirect_url, *, host, site_hosts, hoster_timeout=15)
         or parsed.path != "/r"
     ):
         return None
-    if not re.fullmatch(r"[A-Za-z0-9._~+/%=\\-]+", token):
+    if not re.fullmatch(r"[A-Za-z0-9._~+/%=-]+", token):
         raise ValueError(f"{setting} must contain only the cookie value")
 
     response = GLOBAL_SESSION.get(
