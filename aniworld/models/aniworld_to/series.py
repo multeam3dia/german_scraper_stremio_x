@@ -151,7 +151,7 @@ class AniworldSeries:
             match = re.search(r'data-alternativetitles=["\']([^"\']*)["\']', heading)
             if not match:
                 match = re.search(
-                    r'data-alternativetitles=["\\']([^"\\']*)["\\']',
+                    r"""data-alternativetitles=["']([^"']*)["']""",
                     self._html,
                 )
             values, seen = [], set()
