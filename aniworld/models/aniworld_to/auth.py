@@ -71,8 +71,21 @@ def ensure_aniworld_login() -> bool:
                             request.method.upper() == "POST"
                             and urlparse(response.url).path.rstrip("/") == "/login"
                         ):
+                            location = response.headers.get("location", "")
+                            try:
+                                location_path = urlparse(
+                                    __import__("urllib.parse", fromlist=["urljoin"]).urljoin(
+                                        response.url, location
+                                    )
+                                ).path
+                            except Exception:
+                                location_path = "unavailable"
                             login_responses.append(
-                                {"status": response.status, "method": request.method.upper()}
+                                {
+                                    "status": response.status,
+                                    "method": request.method.upper(),
+                                    "redirect_path": location_path or None,
+                                }
                             )
                     except Exception:
                         pass
@@ -140,7 +153,7 @@ def ensure_aniworld_login() -> bool:
                                 method: (form.method || "get").toUpperCase(),
                                 inputs: Array.from(form.querySelectorAll("input")).map(input => ({
                                     type: (input.type || "text").toLowerCase(),
-                                    has_name: Boolean(input.name),
+                                    name: input.name || "",
                                     required: Boolean(input.required),
                                     autocomplete: input.autocomplete || ""
                                 })),
