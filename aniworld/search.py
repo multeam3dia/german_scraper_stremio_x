@@ -7,10 +7,26 @@ from urllib.parse import quote, quote_plus, urljoin
 
 try:
     from .ascii import display_ascii_art
-    from .config import DEFAULT_USER_AGENT, GLOBAL_SESSION, logger
+    from .config import (
+        ANIWORLD_EPISODE_PATTERN,
+        ANIWORLD_SERIES_PATTERN,
+        DEFAULT_USER_AGENT,
+        GLOBAL_SESSION,
+        logger,
+        normalize_aniworld_url,
+    )
+    from .models.aniworld_to.markup import attributes, class_content, text
 except ImportError:
     from aniworld.ascii import display_ascii_art
-    from aniworld.config import DEFAULT_USER_AGENT, GLOBAL_SESSION, logger
+    from aniworld.config import (
+        ANIWORLD_EPISODE_PATTERN,
+        ANIWORLD_SERIES_PATTERN,
+        DEFAULT_USER_AGENT,
+        GLOBAL_SESSION,
+        logger,
+        normalize_aniworld_url,
+    )
+    from aniworld.models.aniworld_to.markup import attributes, class_content, text
 
 SEARCH_URL = "https://aniworld.to/ajax/search"
 RANDOM_URL = "https://aniworld.to/ajax/randomGeneratorSeries"
@@ -93,12 +109,19 @@ def random_anime():
 
 
 def query(keyword):
-    """Send a search request to Aniworld with given keyword."""
-    response = GLOBAL_SESSION.post(SEARCH_URL, data={"keyword": keyword})
+    """Search AniWorld using the redesigned GET endpoint and return canonical links."""
     try:
-        return response.json()  # Returns a list of dicts
-    except ValueError:
-        return None
+        response = GLOBAL_SESSION.get(
+            SEARCH_URL, params={"term": keyword}, timeout=15
+        )
+        response.raise_for_status()
+        return [
+            {**item, "link": item["url"].replace("https://aniworld.to", "")}
+            for item in _parse_aniworld_cards(response.text)
+        ]
+    except Exception as exc:
+        logger.debug("AniWorld search failed for %r: %s", keyword, exc)
+        return []
 
 
 def _relevance_score(title: str, keyword: str) -> int:
@@ -359,72 +382,55 @@ def fetch_popular_movies():
     )
 
 
-def fetch_new_episodes():
-    """Fetch the latest episodes from aniworld.to/neue-episoden.
-
-    Returns a deduplicated list of episode dicts (grouped by URL, languages merged),
-    or None on error.
-    """
-    try:
-        response = GLOBAL_SESSION.get(NEW_EPISODES_URL)
-        response.raise_for_status()
-        html = response.text
-    except Exception as e:
-        logger.error(f"Failed to fetch new episodes: {e}")
-        return None
-
-    # Try to narrow scope to the newEpisodeList block
-    block_match = re.search(r'class="newEpisodeList">(.*)', html, re.DOTALL)
-    search_html = block_match.group(1) if block_match else html
-
-    # Find all episode links with their surrounding context
-    episode_pattern = re.compile(
-        r'<a\s+href="(/anime/stream/[^"]+/staffel-(\d+)/episode-(\d+))"[^>]*>'
-        r"(.*?)</a>"
-        r'(.*?(?=<a\s+href="/anime/stream/|$))',
-        re.DOTALL,
-    )
-
-    seen = {}
-    ordered_urls = []
-
-    for m in episode_pattern.finditer(search_html):
-        path, season_str, episode_str, inner, after = m.groups()
-        url = f"https://aniworld.to{path}"
-        season = int(season_str)
-        episode = int(episode_str)
-
-        # Extract title from <strong>
-        title_match = re.search(r"<strong>(.*?)</strong>", inner)
-        title = title_match.group(1).strip() if title_match else ""
-
-        # Extract date from elementFloatRight span or last span
-        date_match = re.search(
-            r'<span[^>]*class="[^"]*elementFloatRight[^"]*"[^>]*>(.*?)</span>',
-            inner,
+def _parse_aniworld_feed(page):
+    """Parse redesigned release rows and merge language variants by episode URL."""
+    flags = {
+        "Deutsch · Synchron": "german",
+        "Englisch · Synchron": "english",
+        "Deutsch · Untertitel": "japanese-german",
+        "Englisch · Untertitel": "japanese-english",
+    }
+    episodes = {}
+    for row in re.findall(r"<tr\\b[^>]*>.*?</tr>", page or "", re.DOTALL):
+        link = re.search(
+            r'<a\\b[^>]*href="(/anime/[^"]+/staffel-(\\d+)/episode-(\\d+))"[^>]*>(.*?)</a>',
+            row,
+            re.DOTALL,
         )
-        date = date_match.group(1).strip() if date_match else ""
-
-        # Extract language from flag image data-src
-        context = inner + after
-        flag_match = re.search(r'data-src="[^"]*?/(\w[\w-]*)\.svg"', context)
-        language = flag_match.group(1) if flag_match else ""
-
-        if url not in seen:
-            seen[url] = {
-                "title": title,
+        if not link:
+            continue
+        public_url = urljoin(HOME_URL, link[1])
+        if not ANIWORLD_EPISODE_PATTERN.fullmatch(public_url):
+            continue
+        url = normalize_aniworld_url(public_url)
+        date = re.search(r"<td\\b[^>]*>(.*?)</td>", row, re.DOTALL)
+        entry = episodes.setdefault(
+            url,
+            {
+                "title": text(link[4]),
                 "url": url,
-                "season": season,
-                "episode": episode,
-                "date": date,
+                "season": int(link[2]),
+                "episode": int(link[3]),
+                "date": text(date[1]) if date else "",
                 "languages": [],
-            }
-            ordered_urls.append(url)
+            },
+        )
+        for label in re.findall(r'aria-label="([^"]+)"', row):
+            language = flags.get(html_module.unescape(label))
+            if language and language not in entry["languages"]:
+                entry["languages"].append(language)
+    return list(episodes.values())
 
-        if language and language not in seen[url]["languages"]:
-            seen[url]["languages"].append(language)
 
-    return [seen[url] for url in ordered_urls]
+def fetch_new_episodes():
+    """Fetch AniWorld's latest episode rows and merge language variants."""
+    try:
+        response = GLOBAL_SESSION.get(NEW_EPISODES_URL, timeout=15)
+        response.raise_for_status()
+        return _parse_aniworld_feed(response.text)
+    except Exception as exc:
+        logger.error("Failed to fetch new episodes: %s", exc)
+        return None
 
 
 def _fetch_homepage():
@@ -443,63 +449,82 @@ def _fetch_homepage():
         return None
 
 
-def _parse_cover_items(section_html):
-    """Extract the anime cards out of a homepage section or a genre listing.
-
-    Both use the same cover markup, so the genre pages reuse this.
-    """
-    # Extract items — anchor on /anime/stream/ links with cover structure
-    item_pattern = re.compile(
-        r'<a\s+href="(/anime/stream/[^"]+)"[^>]*title="([^"]*)"[^>]*>'
-        r"(.*?)</a>",
-        re.DOTALL,
-    )
-
-    results = []
-    seen_urls = set()
-
-    for m in item_pattern.finditer(section_html):
-        path, link_title, inner = m.groups()
-        url = f"https://aniworld.to{path}"
-
-        if url in seen_urls:
+def _parse_aniworld_cards(page):
+    """Parse current AniWorld poster cards, returning stable internal URLs."""
+    results = {}
+    for opening, body in re.findall(r"(<a\\b[^>]*>)(.*?)</a>", page or "", re.DOTALL):
+        attrs = attributes(opening)
+        classes = set(attrs.get("class", "").split())
+        if not classes.intersection({"v2-poster", "show-card", "show-cover"}):
             continue
-        seen_urls.add(url)
-
-        # Title from <h3> (strip inner tags), unescaped so entities like
-        # &#039; do not end up on screen as-is
-        h3_match = re.search(r"<h3>(.*?)</h3>", inner, re.DOTALL)
-        raw_title = h3_match.group(1) if h3_match else link_title
-        title = html_module.unescape(re.sub(r"<[^>]+>", "", raw_title)).strip()
-
-        # Genre from <small>
-        small_match = re.search(r"<small>(.*?)</small>", inner, re.DOTALL)
-        genre = (
-            html_module.unescape(re.sub(r"<[^>]+>", "", small_match.group(1))).strip()
-            if small_match
-            else ""
+        public_url = urljoin(HOME_URL, attrs.get("href", ""))
+        if not ANIWORLD_SERIES_PATTERN.fullmatch(public_url):
+            continue
+        url = normalize_aniworld_url(public_url)
+        image = re.search(r"<img\\b[^>]*>", body)
+        if not image:
+            continue
+        image_attrs = attributes(image[0])
+        title = image_attrs.get("alt", "").strip()
+        if not title:
+            label = re.search(r'<span\\b[^>]*class="v2-poster__title"[^>]*>', body)
+            if label:
+                title = attributes(label[0]).get("title", "").strip()
+        if not title:
+            continue
+        poster = image_attrs.get("data-src") or image_attrs.get("src")
+        genre = text(
+            class_content(body, "span", "v2-poster__sub")
+            or class_content(body, "span", "show-genre")
         )
-
-        # Poster from data-src on img
-        img_match = re.search(r'data-src="([^"]+)"', inner)
-        poster_url = ""
-        if img_match:
-            poster_path = img_match.group(1)
-            poster_url = (
-                poster_path
-                if poster_path.startswith("http")
-                else f"https://aniworld.to{poster_path}"
-            )
-
-        results.append(
+        results.setdefault(
+            url,
             {
                 "title": title,
                 "url": url,
                 "genre": genre,
-                "poster_url": poster_url,
-            }
+                "poster_url": urljoin(HOME_URL, poster) if poster else "",
+            },
         )
+    return list(results.values())
 
+
+def _parse_cover_items(section_html):
+    """Parse both legacy cover cards and the current v2 AniWorld poster cards."""
+    current = _parse_aniworld_cards(section_html)
+    if current:
+        return current
+
+    results = []
+    seen_urls = set()
+    item_pattern = re.compile(
+        r'<a\\s+href="(/anime/(?:stream/)?[^"]+)"[^>]*title="([^"]*)"[^>]*>(.*?)</a>',
+        re.DOTALL,
+    )
+    for match in item_pattern.finditer(section_html or ""):
+        path, link_title, inner = match.groups()
+        url = normalize_aniworld_url(urljoin(HOME_URL, path))
+        if url in seen_urls or not ANIWORLD_SERIES_PATTERN.fullmatch(url):
+            continue
+        seen_urls.add(url)
+        title_match = re.search(r"<h3>(.*?)</h3>", inner, re.DOTALL)
+        raw_title = title_match.group(1) if title_match else link_title
+        title = html_module.unescape(re.sub(r"<[^>]+>", "", raw_title)).strip()
+        small_match = re.search(r"<small>(.*?)</small>", inner, re.DOTALL)
+        genre = (
+            html_module.unescape(re.sub(r"<[^>]+>", "", small_match[1])).strip()
+            if small_match else ""
+        )
+        image = re.search(r"<img\\b[^>]*>", inner)
+        image_attrs = attributes(image[0]) if image else {}
+        poster = image_attrs.get("data-src") or image_attrs.get("src") or ""
+        if title:
+            results.append({
+                "title": title,
+                "url": url,
+                "genre": genre,
+                "poster_url": urljoin(HOME_URL, poster) if poster else "",
+            })
     return results
 
 
@@ -578,25 +603,29 @@ def fetch_genre_animes(slug, page=1):
 
 
 def fetch_new_animes():
-    """Fetch the 'Neue Animes' section from the homepage.
-
-    Returns a list of anime dicts or None on error.
-    """
+    """Fetch new anime cards from the redesigned homepage, with legacy fallback."""
     html = _fetch_homepage()
     if html is None:
         return None
-    return _extract_cover_list(html, "Neue Animes")
+    section = re.search(
+        r'<section\\b[^>]*aria-labelledby="v2-new-title"[^>]*>(.*?)</section>',
+        html,
+        re.DOTALL,
+    )
+    return _parse_aniworld_cards(section[1]) if section else _extract_cover_list(html, "Neue Animes")
 
 
 def fetch_popular_animes():
-    """Fetch the 'Derzeit beliebt' section from the homepage.
-
-    Returns a list of anime dicts or None on error.
-    """
+    """Fetch popular anime cards from the redesigned homepage, with legacy fallback."""
     html = _fetch_homepage()
     if html is None:
         return None
-    return _extract_cover_list(html, "Derzeit beliebt")
+    section = re.search(
+        r'<section\\b[^>]*aria-labelledby="v2-trending-title"[^>]*>(.*?)</section>',
+        html,
+        re.DOTALL,
+    )
+    return _parse_aniworld_cards(section[1]) if section else _extract_cover_list(html, "Derzeit beliebt")
 
 
 def _fetch_series_homepage():
