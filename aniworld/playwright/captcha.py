@@ -2303,7 +2303,7 @@ def solve_sto_modal(
                         play_path,
                     )
                 except Exception as _e:
-                    logger.debug(f"Provider-button click failed: {_e}")
+                    logger.debug("Provider-button click failed (%s)", type(_e).__name__)
 
             if clicked:
                 # /r?t=... contains a signed, short-lived player token.
@@ -2368,7 +2368,7 @@ def solve_sto_modal(
                                 final_url = fu
                                 break
                 if final_url:
-                    logger.debug(f"player-iframe URL found: {final_url}")
+                    logger.debug("player-iframe resolved (host=%s)", _urlparse(final_url).hostname)
                     break
 
                 # 2. Any iframe whose netloc differs from the episode site —
@@ -2389,7 +2389,7 @@ def solve_sto_modal(
                             continue  # Turnstile widget, not the provider
                         if weiter_clicked or _is_known_provider_url(fu):
                             final_url = fu
-                            logger.warning(f"Foreign iframe URL found: {final_url}")
+                            logger.warning("Foreign iframe resolved (host=%s)", _urlparse(final_url).hostname)
                             break
                 if final_url:
                     break
@@ -2425,7 +2425,7 @@ def solve_sto_modal(
                             final_url = _u
                             break
                 if final_url:
-                    logger.debug(f"Provider tab URL found: {final_url}")
+                    logger.debug("Provider tab resolved (host=%s)", _urlparse(final_url).hostname)
                     break
 
                 # ── Captcha solving ──────────────────────────────────────────
