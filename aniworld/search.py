@@ -391,9 +391,9 @@ def _parse_aniworld_feed(page):
         "Englisch · Untertitel": "japanese-english",
     }
     episodes = {}
-    for row in re.findall(r"<tr\\b[^>]*>.*?</tr>", page or "", re.DOTALL):
+    for row in re.findall(r"<tr\b[^>]*>.*?</tr>", page or "", re.DOTALL):
         link = re.search(
-            r'<a\\b[^>]*href="(/anime/[^"]+/staffel-(\\d+)/episode-(\\d+))"[^>]*>(.*?)</a>',
+            r'<a\b[^>]*href="(/anime/[^"]+/staffel-(\d+)/episode-(\d+))"[^>]*>(.*?)</a>',
             row,
             re.DOTALL,
         )
@@ -403,7 +403,7 @@ def _parse_aniworld_feed(page):
         if not ANIWORLD_EPISODE_PATTERN.fullmatch(public_url):
             continue
         url = normalize_aniworld_url(public_url)
-        date = re.search(r"<td\\b[^>]*>(.*?)</td>", row, re.DOTALL)
+        date = re.search(r"<td\b[^>]*>(.*?)</td>", row, re.DOTALL)
         entry = episodes.setdefault(
             url,
             {
@@ -452,7 +452,7 @@ def _fetch_homepage():
 def _parse_aniworld_cards(page):
     """Parse current AniWorld poster cards, returning stable internal URLs."""
     results = {}
-    for opening, body in re.findall(r"(<a\\b[^>]*>)(.*?)</a>", page or "", re.DOTALL):
+    for opening, body in re.findall(r"(<a\b[^>]*>)(.*?)</a>", page or "", re.DOTALL):
         attrs = attributes(opening)
         classes = set(attrs.get("class", "").split())
         if not classes.intersection({"v2-poster", "show-card", "show-cover"}):
@@ -461,13 +461,13 @@ def _parse_aniworld_cards(page):
         if not ANIWORLD_SERIES_PATTERN.fullmatch(public_url):
             continue
         url = normalize_aniworld_url(public_url)
-        image = re.search(r"<img\\b[^>]*>", body)
+        image = re.search(r"<img\b[^>]*>", body)
         if not image:
             continue
         image_attrs = attributes(image[0])
         title = image_attrs.get("alt", "").strip()
         if not title:
-            label = re.search(r'<span\\b[^>]*class="v2-poster__title"[^>]*>', body)
+            label = re.search(r'<span\b[^>]*class="v2-poster__title"[^>]*>', body)
             if label:
                 title = attributes(label[0]).get("title", "").strip()
         if not title:
@@ -498,7 +498,7 @@ def _parse_cover_items(section_html):
     results = []
     seen_urls = set()
     item_pattern = re.compile(
-        r'<a\\s+href="(/anime/(?:stream/)?[^"]+)"[^>]*title="([^"]*)"[^>]*>(.*?)</a>',
+        r'<a\s+href="(/anime/(?:stream/)?[^"]+)"[^>]*title="([^"]*)"[^>]*>(.*?)</a>',
         re.DOTALL,
     )
     for match in item_pattern.finditer(section_html or ""):
@@ -515,7 +515,7 @@ def _parse_cover_items(section_html):
             html_module.unescape(re.sub(r"<[^>]+>", "", small_match[1])).strip()
             if small_match else ""
         )
-        image = re.search(r"<img\\b[^>]*>", inner)
+        image = re.search(r"<img\b[^>]*>", inner)
         image_attrs = attributes(image[0]) if image else {}
         poster = image_attrs.get("data-src") or image_attrs.get("src") or ""
         if title:
@@ -608,7 +608,7 @@ def fetch_new_animes():
     if html is None:
         return None
     section = re.search(
-        r'<section\\b[^>]*aria-labelledby="v2-new-title"[^>]*>(.*?)</section>',
+        r'<section\b[^>]*aria-labelledby="v2-new-title"[^>]*>(.*?)</section>',
         html,
         re.DOTALL,
     )
@@ -621,7 +621,7 @@ def fetch_popular_animes():
     if html is None:
         return None
     section = re.search(
-        r'<section\\b[^>]*aria-labelledby="v2-trending-title"[^>]*>(.*?)</section>',
+        r'<section\b[^>]*aria-labelledby="v2-trending-title"[^>]*>(.*?)</section>',
         html,
         re.DOTALL,
     )
