@@ -76,7 +76,7 @@ class AniworldSeason:
             if self.are_movies:
                 self.__season_number = 0
             else:
-                match = re.fullmatch(r"staffel-(\\d+)", self.url.rsplit("/", 1)[-1])
+                match = re.fullmatch(r"staffel-(\d+)", self.url.rsplit("/", 1)[-1])
                 if not match:
                     raise ValueError(f"Could not extract season number from URL: {self.url}")
                 self.__season_number = int(match[1])
@@ -85,8 +85,8 @@ class AniworldSeason:
     @cached_property
     def _episode_rows(self):
         rows = {}
-        for row in re.findall(r"<tr\\b[^>]*>.*?</tr>", self._html, re.DOTALL):
-            match = re.search(r"""window\\.location\\s*=\\s*['"]([^'"]+)['"]""", row)
+        for row in re.findall(r"<tr\b[^>]*>.*?</tr>", self._html, re.DOTALL):
+            match = re.search(r"""window\.location\s*=\s*['"]([^'"]+)['"]""", row)
             if not match:
                 continue
             absolute_url = urljoin(self.url, match[1])
@@ -97,8 +97,8 @@ class AniworldSeason:
                 rows[url] = row
         # Older AniWorld layouts used schema.org Episode rows and hrefs.
         if not rows:
-            for row in re.findall(r"<tr\\b[^>]*>.*?</tr>", self._html, re.DOTALL):
-                match = re.search(r"""href=['"]([^'"]+(?:episode-\\d+|film-\\d+))['"]""", row)
+            for row in re.findall(r"<tr\b[^>]*>.*?</tr>", self._html, re.DOTALL):
+                match = re.search(r"""href=['"]([^'"]+(?:episode-\d+|film-\d+))['"]""", row)
                 if not match:
                     continue
                 absolute_url = urljoin(self.url, match[1])
@@ -133,7 +133,7 @@ class AniworldSeason:
                     span = re.search(r"<span[^>]*>(.*?)</span>", title_block, re.DOTALL)
                     title_de = text(strong[1]) if strong else None
                     title_en = text(span[1]) if span else None
-                number_match = re.search(r"(?:episode|film)-(\\d+)$", url)
+                number_match = re.search(r"(?:episode|film)-(\d+)$", url)
                 number = int(number_match[1]) if number_match else None
                 episodes.append(
                     AniworldEpisode(
