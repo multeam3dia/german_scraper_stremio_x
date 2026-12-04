@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import json
 
 from catalog_db import _connect
 
@@ -40,8 +41,10 @@ def load_provider_url_state(provider: str):
     return known, pending
 
 
-def touch_provider_url(provider: str, provider_url: str) -> None:
-    """Refresh presence timestamps when a complete index still lists a known URL."""
+def touch_provider_url(
+    provider: str, provider_url: str, *, poster_url: str | None = None
+) -> None:
+    """Refresh known provider presence and lightweight index metadata."""
     now = _now()
     with _connect() as db:
         db.execute(
@@ -61,6 +64,45 @@ def touch_provider_url(provider: str, provider_url: str) -> None:
             """,
             (now, provider.strip().lower(), provider_url),
         )
+        if poster_url:
+            rows = db.execute(
+                """
+                SELECT t.media_type, t.imdb_id, t.metadata_json
+                FROM provider_entries AS pe
+                JOIN titles AS t
+                  ON t.media_type=pe.media_type AND t.imdb_id=pe.imdb_id
+                WHERE pe.provider=? AND pe.provider_url=?
+                """,
+                (provider.strip().lower(), provider_url),
+            ).fetchall()
+            for row in rows:
+                try:
+                    metadata = json.loads(row["metadata_json"] or "{}")
+                except (TypeError, json.JSONDecodeError):
+                    metadata = {}
+                if not isinstance(metadata, dict):
+                    metadata = {}
+                metadata["poster_url"] = poster_url
+                db.execute(
+                    """
+                    UPDATE titles SET metadata_json=?, last_seen_at=?
+                    WHERE media_type=? AND imdb_id=?
+                    """,
+                    (
+                        json.dumps(metadata, ensure_ascii=False),
+                        now,
+                        row["media_type"],
+                        row["imdb_id"],
+                    ),
+                )
+            db.execute(
+                """
+                UPDATE unresolved_provider_titles
+                SET poster_url=COALESCE(?, poster_url)
+                WHERE provider=? AND provider_url=? AND resolved_imdb_id IS NULL
+                """,
+                (poster_url, provider.strip().lower(), provider_url),
+            )
 
 
 def unresolved_retry_due(entry: dict, *, now: datetime | None = None) -> bool:
