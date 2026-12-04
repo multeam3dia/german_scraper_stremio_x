@@ -18,7 +18,6 @@ from ...config import (
 )
 from ...extractors import provider_functions
 from ..common import ProviderData, check_downloaded
-from ..common.http import get_saved_login_player
 from ..common.common import (
     download as episode_download,
 )
@@ -164,14 +163,8 @@ class AniworldEpisode:
     def provider_url(self):
         if self.__provider_url is None:
             redirect_url = self.redirect_url
-            response = get_saved_login_player(
-                redirect_url,
-                host="aniworld.to",
-                site_hosts=("aniworld.to",),
-            )
-            if response is None:
-                response = GLOBAL_SESSION.get(redirect_url, timeout=15)
-                response.raise_for_status()
+            response = GLOBAL_SESSION.get(redirect_url, timeout=15)
+            response.raise_for_status()
             resolved_url = str(response.url or "").strip()
             parsed_provider = urlparse(resolved_url)
             redirect = urlparse(redirect_url)
