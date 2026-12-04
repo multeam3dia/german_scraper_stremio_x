@@ -8,6 +8,8 @@ from urllib.parse import urlparse
 from ...config import (
     ANIWORLD_EPISODE_PATTERN,
     GLOBAL_SESSION,
+    aniworld_page_url,
+    normalize_aniworld_url,
     LANG_KEY_MAP,
     LANG_LABELS,
     NAMING_TEMPLATE,
@@ -97,7 +99,7 @@ class AniworldEpisode:
         if not self.is_valid_aniworld_episode_url(url):
             raise ValueError(f"Invalid AniWorld episode URL: {url}")
 
-        self.url = url
+        self.url = normalize_aniworld_url(url)
         self._series = series
         self._season = season
 
@@ -142,9 +144,7 @@ class AniworldEpisode:
         # or
         # https://aniworld.to/anime/stream/highschool-dxd/filme/film-1
 
-        url = url.strip()
-
-        return bool(ANIWORLD_EPISODE_PATTERN.match(url))
+        return isinstance(url, str) and bool(ANIWORLD_EPISODE_PATTERN.fullmatch(url.strip()))
 
     @property
     def redirect_url(self):
@@ -359,7 +359,10 @@ class AniworldEpisode:
     def _html(self):
         if self.__html is None:
             logger.debug(f"fetching ({self.url})...")
-            resp = GLOBAL_SESSION.get(self.url)
+            request_url = aniworld_page_url(self.url)
+            logger.debug("Fetching AniWorld episode page: %s", request_url)
+            resp = GLOBAL_SESSION.get(request_url, timeout=20)
+            resp.raise_for_status()
             self.__html = resp.text
         return self.__html
 
@@ -474,11 +477,12 @@ class AniworldEpisode:
             return None
 
         german_match = re.search(
-            r'<span[^>]*class="episodeGermanTitle"[^>]*>([^<]*)', html
+            r'<span[^>]*class="episode-title__main"[^>]*>(.*?)</span>', html, re.DOTALL
         )
 
         if german_match:
-            return unescape(german_match.group(1)).strip()
+            from .markup import text
+            return text(german_match.group(1)) or None
 
         return None
 
@@ -496,10 +500,11 @@ class AniworldEpisode:
 
         # Look for specific English title class
         english_match = re.search(
-            r'<small[^>]*class="episodeEnglishTitle"[^>]*>([^<]*)', html
+            r'<span[^>]*class="episode-title__alt"[^>]*>(.*?)</span>', html, re.DOTALL
         )
         if english_match:
-            return unescape(english_match.group(1)).strip()
+            from .markup import text
+            return text(english_match.group(1)) or None
 
         return None
 
