@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from urllib.parse import urlparse
 from aniworld.search import query as query_aniworld, query_s_to, query_filmpalast, query_megakino, query_kinox
 from aniworld.models.aniworld_to.series import AniworldSeries
+from aniworld.models.aniworld_to.auth import ensure_aniworld_login
 from aniworld.models.s_to.episode import SerienstreamEpisode
 from aniworld.models.filmpalast_to.episode import FilmPalastEpisode
 from aniworld.models.megakino.series import MegaKinoEpisode
@@ -592,6 +593,9 @@ def fetch_aniworld_series_streams(
     target_episode_title: str,
 ) -> List[Dict]:
     """Resolve an AniWorld episode by series IMDb ID and Cinemeta episode title."""
+    # Match the SerienStream flow: authenticate once before the live AniWorld
+    # lookup when credentials are configured. Failure remains non-fatal.
+    ensure_aniworld_login()
     diagnostic = _is_naruto_diagnostic(title)
     if diagnostic:
         logger.debug(
@@ -686,6 +690,7 @@ def fetch_aniworld_series_streams(
 
 def fetch_aniworld_movie_streams(title: str) -> List[Dict]:
     """Search AniWorld film collections, including films listed under a franchise series."""
+    ensure_aniworld_login()
     wanted = clean_for_match(title)
     if not wanted:
         logger.info("AniWorld movie lookup skipped: empty normalized title for %r", title)
