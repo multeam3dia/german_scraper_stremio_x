@@ -690,7 +690,6 @@ def fetch_aniworld_series_streams(
 
 def fetch_aniworld_movie_streams(title: str) -> List[Dict]:
     """Search AniWorld film collections, including films listed under a franchise series."""
-    ensure_aniworld_login()
     wanted = clean_for_match(title)
     if not wanted:
         logger.info("AniWorld movie lookup skipped: empty normalized title for %r", title)
@@ -953,6 +952,10 @@ def get_movie_streams(imdb_id: str) -> List[Dict]:
         "AniWorld lookup for movie %r: enabled=%s",
         en_title, aniworld_enabled,
     )
+    if aniworld_enabled:
+        # Complete the one-time browser login before starting the provider
+        # futures; otherwise the first request can exceed their 12s wait.
+        ensure_aniworld_login()
 
     futures = []
     for title in titles_to_search:
@@ -1081,6 +1084,10 @@ def get_series_streams(imdb_id: str, season: int, episode_num: int) -> List[Dict
         "AniWorld lookup for series %r: enabled=%s episode_title=%r",
         en_title, aniworld_enabled, target_episode_title,
     )
+    if aniworld_enabled:
+        # Complete login before provider futures start; the login may take
+        # longer than the provider-result collection window on cold start.
+        ensure_aniworld_login()
     if _is_naruto_diagnostic(en_title) or _is_naruto_diagnostic(de_title):
         logger.debug(
             "[AniWorld Naruto] metadata gate: en_title=%r de_title=%r genres=%r enabled=%s requested=S%02dE%02d",
