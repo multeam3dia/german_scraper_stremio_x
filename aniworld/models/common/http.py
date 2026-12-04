@@ -6,10 +6,6 @@ check that raises a readable error instead of silently parsing a challenge
 page.
 """
 
-import os
-import re
-from urllib.parse import urljoin, urlsplit
-
 try:
     from ...config import GLOBAL_SESSION
 except ImportError:
@@ -27,67 +23,6 @@ _CAPTCHA_HINTS = (
 
 class CaptchaRequired(RuntimeError):
     """Raised when a page looks like a Cloudflare / captcha challenge."""
-
-
-PLAYER_ACCOUNT_SETTINGS = {
-    "aniworld.to": "ANIWORLD_ANIWORLD_REMEMBER_TOKEN",
-    "serienstream.to": "ANIWORLD_SERIENSTREAM_REMEMBER_TOKEN",
-}
-
-
-class PlayerLinkGone(RuntimeError):
-    """The site's own player endpoint returned HTTP 410."""
-
-
-def get_saved_login_player(redirect_url, *, host, site_hosts, hoster_timeout=15):
-    """Resolve a player /r link with the site's remember_token cookie.
-
-    The cookie is sent only to the exact first-party /r endpoint; redirects are
-    disabled for that request so the account token can never leak to a hoster.
-    Returns the fetched hoster response, or None when no token is configured.
-    """
-    setting = PLAYER_ACCOUNT_SETTINGS[host]
-    token = os.getenv(setting, "").strip()
-    if not token:
-        return None
-
-    parsed = urlsplit(redirect_url)
-    if (
-        parsed.scheme != "https"
-        or parsed.hostname != host
-        or parsed.path != "/r"
-    ):
-        return None
-    if not re.fullmatch(r"[A-Za-z0-9._~+/%=-]+", token):
-        raise ValueError(f"{setting} must contain only the cookie value")
-
-    response = GLOBAL_SESSION.get(
-        redirect_url,
-        headers={"Cookie": f"remember_token={token}"},
-        timeout=15,
-        allow_redirects=False,
-    )
-    if getattr(response, "status_code", None) == 410:
-        raise PlayerLinkGone("The site's player link is no longer available (HTTP 410)")
-    response.raise_for_status()
-
-    location = response.headers.get("Location") if getattr(response, "is_redirect", False) else None
-    if location:
-        hoster_url = urljoin(redirect_url, location)
-        target = urlsplit(hoster_url)
-        if (
-            target.scheme in {"http", "https"}
-            and target.hostname
-            and target.hostname.removeprefix("www.") not in site_hosts
-        ):
-            hoster_response = GLOBAL_SESSION.get(hoster_url, timeout=hoster_timeout)
-            hoster_response.raise_for_status()
-            return hoster_response
-
-    raise CaptchaRequired(
-        f"{host} did not return a hoster for the saved login. "
-        f"Sign in again and update {setting}."
-    )
 
 
 def get_session():
