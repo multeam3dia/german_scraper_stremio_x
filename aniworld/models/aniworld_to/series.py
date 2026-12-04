@@ -4,6 +4,7 @@ from urllib.parse import urljoin
 
 from ...config import (
     ANIWORLD_SERIES_PATTERN,
+    ANIWORLD_SEASON_PATTERN,
     GLOBAL_SESSION,
     aniworld_page_url,
     normalize_aniworld_url,
