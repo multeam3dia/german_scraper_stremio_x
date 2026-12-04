@@ -1339,6 +1339,7 @@ class _ChallengeSolver:
         self._clicked = {}
         self._last_click = {}
         self._first_seen = {}
+        self._stalled_logged = set()
 
     def ready_to_submit(self, page, logger=None) -> bool:
         kinds = _present_challenge_kinds(page)
@@ -1368,8 +1369,19 @@ class _ChallengeSolver:
                     self._clicked[kind] = True
                     self._last_click[kind] = now
                     page.wait_for_timeout(_random.randint(1500, 2500))
-            elif now - self._last_click.get(kind, 0) > 8:
-                self._clicked[kind] = False
+            elif (
+                now - self._last_click.get(kind, 0) > 8
+                and kind not in self._stalled_logged
+            ):
+                # Re-clicking an unchecked Turnstile widget can reset an
+                # in-progress risk assessment. Keep the original click and
+                # wait for its token instead of repeatedly restarting it.
+                self._stalled_logged.add(kind)
+                if logger:
+                    logger.warning(
+                        "CAPTCHA checkbox was clicked but no token appeared "
+                        "after 8s; waiting without another automatic click."
+                    )
         return all_ready
 
 
