@@ -34,6 +34,25 @@ class AniWorldIndexParserTests(unittest.TestCase):
             "https://aniworld.to/covers/example.jpg",
         )
 
+    def test_current_v2_poster_card_keeps_lazy_loaded_cover_url(self):
+        parser = _AniWorldIndexParser()
+        parser.feed(
+            """
+            <a href="/anime/example-show" class="v2-poster">
+              <img src="/placeholder.gif" data-src="/media/example-poster.jpg" alt="">
+              <span class="v2-poster__title" title="Example &amp; Friends">Example &amp; Friends</span>
+            </a>
+            """
+        )
+        parser.close()
+
+        self.assertEqual(len(parser.items), 1)
+        self.assertEqual(parser.items[0]["title"], "Example & Friends")
+        self.assertEqual(
+            parser.items[0]["poster_url"],
+            "https://aniworld.to/media/example-poster.jpg",
+        )
+
     def test_accepts_new_route_with_www_host_and_canonicalizes_host(self):
         parser = _AniWorldIndexParser()
         parser.feed('<a href="https://www.aniworld.to/anime/new-show"><h3>New Show</h3></a>')
