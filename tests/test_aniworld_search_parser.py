@@ -72,7 +72,7 @@ class AniWorldSearchRedesignTests(unittest.TestCase):
         self.assertEqual(
             session.calls,
             [(
-                "https://aniworld.to/ajax/search",
+                "https://aniworld.to/suche",
                 {"params": {"term": "Example"}, "timeout": 15},
             )],
         )
