@@ -2947,6 +2947,7 @@ class IdentityResolverTests(unittest.TestCase):
             ("Bagel Girl", "When I Woke Up I Became a Bagel Girl", "series"),
             ("Adventures of Maya the Honeybee", "Maya the Honey Bee", "series"),
             ("Mirai", "Mirai", "movie"),
+            ("Ane Log: Big Sister Moyako’s Never-ending Monologue", "Ane Log", "series"),
         ]
         for provider_title, canonical_title, media_type in mappings:
             with self.subTest(provider_title=provider_title):
