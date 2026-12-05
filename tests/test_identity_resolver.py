@@ -297,6 +297,59 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertEqual(result["tmdb_id"], 902)
         self.assertTrue(any(path == "/search/tv" and params.get("query") == "Page Two Rescue" and params.get("page") == 2 for path, params in calls))
 
+    def test_english_second_page_can_recover_exact_title_candidate(self):
+        calls = []
+
+        def fake_get(path, params):
+            calls.append((path, dict(params)))
+            if path != "/search/tv":
+                if path == "/tv/903/external_ids":
+                    return {"imdb_id": "tt1234568"}
+                return {}
+            language = params.get("language")
+            page = params.get("page", 1)
+            if language == "de-DE":
+                if page == 2:
+                    return {"results": [{
+                        "id": 901, "name": "Unrelated German Page Two",
+                        "original_name": "Unrelated German Page Two",
+                        "first_air_date": "2018-01-01",
+                    }]}
+                return {"results": [{
+                    "id": 900, "name": "Unrelated German Result",
+                    "original_name": "Unrelated German Result",
+                    "first_air_date": "2017-01-01",
+                }]}
+            if language == "en-US" and page == 2:
+                return {"results": [{
+                    "id": 903, "name": "English Page Two Rescue",
+                    "original_name": "English Page Two Rescue",
+                    "first_air_date": "2021-01-01",
+                }]}
+            return {"results": [{
+                "id": 902, "name": "Unrelated English Result",
+                "original_name": "Unrelated English Result",
+                "first_air_date": "2019-01-01",
+            }]}
+
+        result = find_tmdb_match(
+            {
+                "media_type": "series",
+                "provider_title": "English Page Two Rescue",
+                "year": 2021,
+            },
+            search_fn=fake_get,
+        )
+        self.assertEqual(result["status"], "matched", result)
+        self.assertEqual(result["tmdb_id"], 903)
+        self.assertTrue(any(
+            path == "/search/tv"
+            and params.get("language") == "en-US"
+            and params.get("page") == 2
+            and params.get("query") == "English Page Two Rescue"
+            for path, params in calls
+        ))
+
     def test_same_person_actor_and_director_counts_as_one_signal(self):
         values = _independent_corroboration_values(
             {"actor_score": 1.0, "director_score": 1.0, "studio_score": None},
