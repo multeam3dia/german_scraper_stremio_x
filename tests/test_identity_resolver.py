@@ -390,6 +390,35 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertEqual(values, [])
 
 
+    def test_user_corrected_nozaki_kun_identity_rejects_unrelated_2025_candidate(self):
+        """The user's corrected IMDb identity must not be replaced by the prior TMDB false positive."""
+        unrelated_candidate = {
+            "id": 998812,
+            "name": "开画！少女漫",
+            "original_name": "开画！少女漫",
+            "first_air_date": "2025-01-01",
+        }
+
+        def fake_get(path, params):
+            if path == "/search/tv":
+                return {"results": [unrelated_candidate]}
+            if path.endswith("/alternative_titles"):
+                return {"results": []}
+            return {}
+
+        result = find_tmdb_match(
+            {
+                "provider": "aniworld",
+                "media_type": "series",
+                "provider_title": "Monthly Girls' Nozaki-kun",
+                "year": None,
+            },
+            search_fn=fake_get,
+        )
+        self.assertNotEqual(result["status"], "matched", result)
+        self.assertNotEqual(result.get("tmdb_id"), 998812, result)
+        self.assertNotEqual(result.get("imdb_id"), "tt3615002", result)
+
     def test_user_rejected_candidate_is_not_auto_matched(self):
         """A manually rejected candidate remains rejected by title evidence alone."""
         rejected_candidate = {
