@@ -81,7 +81,7 @@ VERIFIED_ANIWORLD_TITLE_ALIASES = {
     "adventures of maya the honeybee": ["Maya the Honey Bee"],
     # The full AniWorld listing title is long; the user-verified identity was
     # found through this distinctive short title.
-    "ane log big sister moyakos never ending monologue": ["Ane Log"],
+    "ane log big sister moyako s never ending monologue": ["Ane Log"],
     "mirai": ["Mirai"],
 }
 
