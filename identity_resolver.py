@@ -1561,6 +1561,35 @@ def find_tmdb_match(
                         _merge_search_candidate(raw_candidates, item, query, media_type)
                     else:
                         anonymous_candidates.append(dict(item))
+            # The English first page can also bury an exact title. Retry only
+            # the primary query on page two when all English page-one results
+            # remain weak; this adds at most one request and keeps the fallback
+            # bounded independently of the alias list.
+            best_english_score = max(
+                (_provider_title_similarity(provider_title, provider_aliases, item, media_type)
+                 for item in list(raw_candidates.values()) + anonymous_candidates),
+                default=0.0,
+            )
+            if best_english_score < MIN_TITLE_SCORE_WITH_YEAR and query_variants:
+                primary_query = query_variants[0]
+                response = search_fn(search_path, {
+                    "query": primary_query, "include_adult": "false",
+                    "language": "en-US", "page": 2,
+                })
+                results = response.get("results")
+                results = results if isinstance(results, list) else []
+                search_attempts.append({
+                    "query": primary_query, "language": "en-US",
+                    "page": 2, "result_count": len(results),
+                })
+                for item in results:
+                    if not isinstance(item, dict):
+                        continue
+                    tmdb_id = item.get("id")
+                    if type(tmdb_id) is int and tmdb_id > 0:
+                        _merge_search_candidate(raw_candidates, item, primary_query, media_type)
+                    else:
+                        anonymous_candidates.append(dict(item))
         # If ordinary title searches miss the candidate (or return only weak
         # title matches), use TMDB's year filter as a discovery aid. Search a
         # small +/-2-year window rather than treating AniWorld's year as exact:
