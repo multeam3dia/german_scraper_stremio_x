@@ -3,11 +3,13 @@ import re
 from collections import defaultdict
 from html import unescape
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from ...config import (
     ANIWORLD_EPISODE_PATTERN,
     GLOBAL_SESSION,
+    aniworld_page_url,
+    normalize_aniworld_url,
     LANG_KEY_MAP,
     LANG_LABELS,
     NAMING_TEMPLATE,
@@ -97,7 +99,7 @@ class AniworldEpisode:
         if not self.is_valid_aniworld_episode_url(url):
             raise ValueError(f"Invalid AniWorld episode URL: {url}")
 
-        self.url = url
+        self.url = normalize_aniworld_url(url)
         self._series = series
         self._season = season
 
@@ -142,9 +144,7 @@ class AniworldEpisode:
         # or
         # https://aniworld.to/anime/stream/highschool-dxd/filme/film-1
 
-        url = url.strip()
-
-        return bool(ANIWORLD_EPISODE_PATTERN.match(url))
+        return isinstance(url, str) and bool(ANIWORLD_EPISODE_PATTERN.fullmatch(url.strip()))
 
     @property
     def redirect_url(self):
@@ -162,20 +162,43 @@ class AniworldEpisode:
     @property
     def provider_url(self):
         if self.__provider_url is None:
-            from urllib.parse import urlparse
+            redirect_url = self.redirect_url
+            response = GLOBAL_SESSION.get(redirect_url, timeout=15)
+            response.raise_for_status()
+            resolved_url = str(response.url or "").strip()
+            parsed_provider = urlparse(resolved_url)
+            redirect = urlparse(redirect_url)
 
-            self.__provider_url = GLOBAL_SESSION.get(self.redirect_url).url
-            parsed_provider = urlparse((self.__provider_url or "").strip())
-            redirect_netloc = urlparse(self.redirect_url).netloc
+            # The redesigned AniWorld player uses /r? links whose token is
+            # consumed by the in-page player JavaScript. A normal HTTP GET
+            # remains on aniworld.to; use the existing browser modal solver to
+            # click the exact matching data-play-url button and capture the
+            # resulting provider iframe URL.
             if (
-                not parsed_provider.scheme
+                parsed_provider.hostname in {"aniworld.to", "www.aniworld.to"}
+                and redirect.hostname in {"aniworld.to", "www.aniworld.to"}
+                and redirect.path == "/r"
+            ):
+                from ...playwright.captcha import solve_sto_modal
+
+                resolved_url = solve_sto_modal(
+                    self.url,
+                    self.selected_provider,
+                    self.selected_language,
+                    redirect_url=redirect_url,
+                ) or ""
+
+            parsed_provider = urlparse(resolved_url)
+            if (
+                parsed_provider.scheme not in {"http", "https"}
                 or not parsed_provider.netloc
-                or parsed_provider.netloc == redirect_netloc
+                or parsed_provider.hostname in {"aniworld.to", "www.aniworld.to"}
             ):
                 raise ValueError(
                     f"Failed to resolve provider URL for {self.selected_provider} "
-                    f"from redirect {self.redirect_url}"
+                    f"from AniWorld player"
                 )
+            self.__provider_url = resolved_url
         return self.__provider_url
 
     @property
@@ -359,7 +382,10 @@ class AniworldEpisode:
     def _html(self):
         if self.__html is None:
             logger.debug(f"fetching ({self.url})...")
-            resp = GLOBAL_SESSION.get(self.url)
+            request_url = aniworld_page_url(self.url)
+            logger.debug("Fetching AniWorld episode page: %s", request_url)
+            resp = GLOBAL_SESSION.get(request_url, timeout=20)
+            resp.raise_for_status()
             self.__html = resp.text
         return self.__html
 
@@ -474,13 +500,16 @@ class AniworldEpisode:
             return None
 
         german_match = re.search(
-            r'<span[^>]*class="episodeGermanTitle"[^>]*>([^<]*)', html
+            r'<span[^>]*class="episode-title__main"[^>]*>(.*?)</span>', html, re.DOTALL
         )
 
         if german_match:
-            return unescape(german_match.group(1)).strip()
-
-        return None
+            from .markup import text
+            return text(german_match.group(1)) or None
+        legacy = re.search(
+            r'<span[^>]*class="episodeGermanTitle"[^>]*>([^<]*)', html
+        )
+        return unescape(legacy.group(1)).strip() if legacy else None
 
     def __extract_title_en(self):
         """
@@ -496,12 +525,15 @@ class AniworldEpisode:
 
         # Look for specific English title class
         english_match = re.search(
-            r'<small[^>]*class="episodeEnglishTitle"[^>]*>([^<]*)', html
+            r'<span[^>]*class="episode-title__alt"[^>]*>(.*?)</span>', html, re.DOTALL
         )
         if english_match:
-            return unescape(english_match.group(1)).strip()
-
-        return None
+            from .markup import text
+            return text(english_match.group(1)) or None
+        legacy = re.search(
+            r'<small[^>]*class="episodeEnglishTitle"[^>]*>([^<]*)', html
+        )
+        return unescape(legacy.group(1)).strip() if legacy else None
 
     def provider_link(self, language=None, provider=None):
         """
@@ -684,14 +716,31 @@ class AniworldEpisode:
 
         result = defaultdict(dict)
 
-        # Pattern to find <li data-lang-key="...">...</li>
+        # Current AniWorld player markup uses one button per hoster. The
+        # previous data-lang-key / .watchEpisode list is retained as fallback
+        # for older pages and cached HTML fixtures.
+        from .markup import attributes
+
+        for button in re.findall(r"<button\b[^>]*>", self._html, re.IGNORECASE):
+            attrs = attributes(button)
+            lang_key = str(attrs.get("data-language-id") or attrs.get("data-lang-key") or "")
+            provider = str(attrs.get("data-provider-name") or "").strip()
+            play_url = str(attrs.get("data-play-url") or "").strip()
+            if lang_key not in LANG_KEY_MAP or not provider or not play_url:
+                continue
+            if play_url.startswith(("javascript:", "#")):
+                continue
+            audio, subtitles = LANG_KEY_MAP[lang_key]
+            result[(audio, subtitles)][provider] = urljoin(self.url, play_url)
+
+        if result:
+            return dict(result)
+
         li_pattern = re.compile(
             r'<li\s+[^>]*data-lang-key="(?P<key>\d+)"[^>]*>(?P<content>.*?)</li>',
             re.DOTALL,
         )
-        # Pattern to find <h4>Provider</h4>
         h4_pattern = re.compile(r"<h4>(.*?)</h4>", re.DOTALL)
-        # Pattern to find <a class="watchEpisode" href="...">
         a_pattern = re.compile(
             r'<a\s+[^>]*class="watchEpisode"[^>]*href="([^"]+)"', re.DOTALL
         )
@@ -700,28 +749,14 @@ class AniworldEpisode:
             lang_key = match.group("key")
             if lang_key not in LANG_KEY_MAP:
                 continue
-
-            audio, subtitles = LANG_KEY_MAP[lang_key]
             content = match.group("content")
-
-            # Extract provider name
             h4_match = h4_pattern.search(content)
-            if not h4_match:
-                continue
-            provider = h4_match.group(1).strip()
-
-            # Extract URL
             a_match = a_pattern.search(content)
-            if not a_match:
+            if not h4_match or not a_match:
                 continue
-            href = a_match.group(1)
-
-            # Build absolute URL
-            parsed_url = urlparse(self.url)
-            domain = f"{parsed_url.scheme}://{parsed_url.netloc}"
-            url = f"{domain}{href}"
-
-            result[(audio, subtitles)][provider] = url
+            audio, subtitles = LANG_KEY_MAP[lang_key]
+            provider = h4_match.group(1).strip()
+            result[(audio, subtitles)][provider] = urljoin(self.url, a_match.group(1))
 
         return dict(result)
 
