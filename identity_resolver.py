@@ -1882,10 +1882,10 @@ def find_tmdb_match(
                 "rejection": "provider_tmdb_episode_structure_mismatch",
             }
             rejected_diagnostics.append(structural_row)
-            # Episode counts can be incomplete on the provider side (especially
-            # single-episode/partial pages). Preserve a plausible exact-year or
-            # independently corroborated candidate for review, but never allow
-            # structural contradictions to become an automatic identity match.
+            # Episode counts can be incomplete or differently grouped across
+            # providers. Keep candidates with a strong title plus year or
+            # independent corroboration in the ranking; the mismatch receives
+            # a confidence penalty later instead of an unconditional review-only cap.
             structure_review_candidate = (
                 title_score >= 0.70
                 and (exact_year or strong_metadata or suffix_supported or year_supported)
@@ -1940,8 +1940,6 @@ def find_tmdb_match(
             _genre_similarity(provider_genres, item, genre_map or {})
             if provider_genres and genre_map else None
         )
-        if structure.get("mismatch"):
-            base_score = min(base_score, MIN_CONFIDENCE - 0.01)
         candidates.append((base_score, item, title_score, candidate_year, genre_score))
 
     # Provider year (especially AniWorld's) remains diagnostic only: it never
@@ -2087,24 +2085,6 @@ def find_tmdb_match(
                         "media_type_conflict": True,
                         "diagnostics": diagnostics,
                     }
-        if structural_rejection:
-            review_row = next((
-                row for row in rejected_diagnostics
-                if isinstance(row, dict)
-                and row.get("rejection") == "provider_tmdb_episode_structure_mismatch"
-            ), None)
-            if review_row:
-                return {
-                    "status": "ambiguous",
-                    "reason": "A plausible TMDB title has conflicting provider episode structure; manual review is required",
-                    "tmdb_id": review_row.get("tmdb_id"),
-                    "candidate_title": review_row.get("title"),
-                    "candidate_year": review_row.get("candidate_year"),
-                    "title_score": review_row.get("title_score"),
-                    "score": min(MIN_CONFIDENCE - 0.01, float(review_row.get("title_score") or 0)),
-                    "media_type_conflict": True,
-                    "diagnostics": diagnostics,
-                }
         return {"status": "no_match", "reason": "No TMDB candidate had sufficient title or independent metadata evidence",
                 "diagnostics": diagnostics}
 
@@ -2157,10 +2137,12 @@ def find_tmdb_match(
                 4: 0.00,
             }.get(delta, 0.0)
             score += year_bonus
-        # Structural mismatches are review-only: ranking bonuses must not lift
-        # these candidates over the confidence threshold for automatic matching.
+        # A structure mismatch is useful negative evidence, but not an absolute
+        # veto: provider episode listings can be incomplete or grouped differently.
+        # Keep a bounded penalty so a clearly superior title/year/metadata match
+        # can still be assigned automatically.
         if structure and structure.get("mismatch"):
-            score = min(score, MIN_CONFIDENCE - 0.01)
+            score -= 0.08
         return score
 
     candidates.sort(key=adjusted_score, reverse=True)
