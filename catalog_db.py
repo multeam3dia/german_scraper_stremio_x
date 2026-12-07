@@ -1674,7 +1674,12 @@ def create_identity_correction_token(
     if not provider or not provider_url:
         raise ValueError("Provider source is required")
     token = secrets.token_urlsafe(32)
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
     with _connect() as db:
+        db.execute(
+            "DELETE FROM identity_correction_tokens WHERE created_at < ? OR used_at IS NOT NULL",
+            (cutoff,),
+        )
         exists = db.execute(
             """
             SELECT 1 FROM provider_entries
@@ -1710,9 +1715,12 @@ def get_identity_correction_request(token: str) -> Optional[dict[str, Any]]:
              AND pe.provider=t.provider AND pe.provider_url=t.provider_url
             LEFT JOIN titles src
               ON src.media_type=t.media_type AND src.imdb_id=t.source_imdb_id
-            WHERE t.token=?
+            WHERE t.token=? AND t.created_at >= ?
             """,
-            (str(token or ""),),
+            (
+                str(token or ""),
+                (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(),
+            ),
         ).fetchone()
     return dict(row) if row else None
 
@@ -1728,8 +1736,14 @@ def apply_identity_correction(
     now = _utc_now()
     with _connect() as db:
         request = db.execute(
-            "SELECT * FROM identity_correction_tokens WHERE token=? AND used_at IS NULL",
-            (str(token or ""),),
+            """
+            SELECT * FROM identity_correction_tokens
+            WHERE token=? AND used_at IS NULL AND created_at >= ?
+            """,
+            (
+                str(token or ""),
+                (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(),
+            ),
         ).fetchone()
         if request is None:
             raise ValueError("Dieser Korrektur-Link ist ungültig oder wurde bereits verwendet")
