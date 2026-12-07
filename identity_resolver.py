@@ -61,12 +61,6 @@ RESOLVER_RETRY_DAYS = (1, 3, 7, 14, 30, 60, 90)
 
 # Verified AniWorld identity aliases are discovery/evidence hints, not forced IDs.
 # Exact provider-title keys only; normal TMDB candidate safeguards still apply.
-# These provider pages are known to combine multiple identities. Keep them
-# discoverable, but never auto-assign a single canonical identity.
-MANUAL_REVIEW_ANIWORLD_TITLES = {
-    "cardcaptors",
-}
-
 VERIFIED_ANIWORLD_TITLE_ALIASES = {
     "yuri is my job": ["Cafe Liebe"],
     "with a dog and a cat every day is fun": ["Inu to Neko Docchi mo Katteru to Mainichi Tanoshii"],
@@ -1419,23 +1413,6 @@ def find_tmdb_match(
     if str(record.get("provider") or "").strip().lower() == "aniworld":
         curated_aliases = VERIFIED_ANIWORLD_TITLE_ALIASES.get(_normalize(provider_title), [])
         provider_aliases.extend(value for value in curated_aliases if value not in provider_aliases)
-    if (
-        str(record.get("provider") or "").strip().lower() == "aniworld"
-        and _normalize(provider_title) in MANUAL_REVIEW_ANIWORLD_TITLES
-    ):
-        return {
-            "status": "ambiguous",
-            "reason": (
-                "This AniWorld page is known to combine multiple title identities; "
-                "manual review is required before assigning one canonical identity"
-            ),
-            "manual_review_required": True,
-            "diagnostics": {
-                "provider_title": provider_title,
-                "provider_year": provider_year,
-                "provider_url": record.get("provider_url"),
-            },
-        }
     provider_genres = metadata.get("provider_genres")
     if not isinstance(provider_genres, list):
         provider_genres = []
