@@ -280,5 +280,49 @@ class CatalogRouteTests(unittest.TestCase):
         self.assertEqual(show_catalog["genres"], ["Action"])
 
 
+    def test_identity_correction_link_and_submission_reassign_provider_entry(self):
+        catalog_db.record_discovery(
+            "series", "tt1111111", "aniworld", "Wrong Mapping",
+            provider_title="Provider Show",
+            provider_url="https://aniworld.to/anime/stream/provider-show",
+            year=2020,
+        )
+        token = catalog_db.create_identity_correction_token(
+            "series", "tt1111111", "aniworld",
+            "https://aniworld.to/anime/stream/provider-show",
+        )
+        response = app._attach_identity_correction_links(
+            {"meta": {"id": "tt1111111", "type": "series", "name": "Wrong Mapping"}},
+            "series", "tt1111111", "https://addon.example",
+        )
+        self.assertEqual(len(response["meta"]["links"]), 1)
+        self.assertIn(f"/correction/{token}", response["meta"]["links"][0]["url"])
+        form = app.correction_form(token)
+        self.assertEqual(form.status_code, 200)
+        self.assertIn("Richtige IMDb-ID", form.body.decode("utf-8"))
+
+        result = catalog_db.apply_identity_correction(token, "tt2222222", "Correct Show")
+        self.assertEqual(result["target_imdb_id"], "tt2222222")
+        self.assertEqual(
+            catalog_db.get_provider_entries_for_title("series", "tt1111111"), []
+        )
+        moved = catalog_db.get_provider_entries_for_title("series", "tt2222222")
+        self.assertEqual(len(moved), 1)
+        self.assertEqual(moved[0]["provider_title"], "Provider Show")
+        with self.assertRaises(ValueError):
+            catalog_db.apply_identity_correction(token, "tt3333333", "Another Show")
+
+    def test_identity_correction_rejects_invalid_imdb_ids(self):
+        catalog_db.record_discovery(
+            "series", "tt3333333", "aniworld", "Source",
+            provider_url="https://aniworld.to/anime/stream/source",
+        )
+        token = catalog_db.create_identity_correction_token(
+            "series", "tt3333333", "aniworld",
+            "https://aniworld.to/anime/stream/source",
+        )
+        with self.assertRaises(ValueError):
+            catalog_db.apply_identity_correction(token, "not-an-imdb-id")
+
 if __name__ == "__main__":
     unittest.main()
