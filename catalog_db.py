@@ -536,23 +536,6 @@ def record_unresolved_title(
     ).strip()
     now = _utc_now()
     with _connect() as db:
-        correction = db.execute(
-            """
-            SELECT target_imdb_id, target_title, created_at
-            FROM identity_corrections WHERE provider=? AND provider_url=?
-            """,
-            (provider, provider_url),
-        ).fetchone()
-        if correction:
-            db.execute(
-                """
-                UPDATE unresolved_provider_titles
-                SET resolved_imdb_id=?, resolved_title_id=NULL,
-                    resolved_at=?, last_error=NULL, resolver_last_error=NULL
-                WHERE provider=? AND provider_url=?
-                """,
-                (correction["target_imdb_id"], correction["created_at"], provider, provider_url),
-            )
         db.execute(
             """
             INSERT INTO unresolved_provider_titles(
@@ -579,6 +562,23 @@ def record_unresolved_title(
              poster_url, description, json.dumps(metadata or {}, ensure_ascii=False),
              now, now, now, (error or "")[:1000] or None),
         )
+        correction = db.execute(
+            """
+            SELECT target_imdb_id, created_at
+            FROM identity_corrections WHERE provider=? AND provider_url=?
+            """,
+            (provider, provider_url),
+        ).fetchone()
+        if correction:
+            db.execute(
+                """
+                UPDATE unresolved_provider_titles
+                SET resolved_imdb_id=?, resolved_title_id=NULL,
+                    resolved_at=?, last_error=NULL, resolver_last_error=NULL
+                WHERE provider=? AND provider_url=?
+                """,
+                (correction["target_imdb_id"], correction["created_at"], provider, provider_url),
+            )
 
 
 
