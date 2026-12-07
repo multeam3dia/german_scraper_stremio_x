@@ -1955,11 +1955,18 @@ class IdentityResolverTests(unittest.TestCase):
 
         def fake_get(path, params):
             if path == "/search/tv":
-                return {"results": [{
-                    "id": candidate_id, "name": "Structure Mismatch Fixture",
-                    "original_name": "Structure Mismatch Fixture",
-                    "first_air_date": "2018-01-01",
-                }]}
+                return {"results": [
+                    {
+                        "id": candidate_id, "name": "Structure Mismatch Fixture",
+                        "original_name": "Structure Mismatch Fixture",
+                        "first_air_date": "2018-01-01",
+                    },
+                    {
+                        "id": candidate_id + 1, "name": "Structure Mismatch Fixture",
+                        "original_name": "Structure Mismatch Fixture",
+                        "first_air_date": "2024-01-01",
+                    },
+                ]}
             if path == f"/tv/{candidate_id}":
                 return {
                     "number_of_seasons": 2, "number_of_episodes": 20,
