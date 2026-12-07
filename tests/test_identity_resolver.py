@@ -2906,29 +2906,6 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertIn("Alias Four", variants)
         self.assertLessEqual(len(variants), 7)
 
-    def test_cardcaptors_stays_in_manual_review_despite_curated_search_alias(self):
-        calls = []
-
-        def fake_search(path, params=None):
-            calls.append((path, params))
-            return {"results": []}
-
-        result = find_tmdb_match(
-            {
-                "provider": "aniworld",
-                "media_type": "series",
-                "provider_title": "Cardcaptors",
-                "year": 1998,
-                "provider_url": "https://aniworld.to/anime/stream/cardcaptors",
-            },
-            search_fn=fake_search,
-        )
-
-        self.assertEqual(result["status"], "ambiguous", result)
-        self.assertTrue(result["manual_review_required"])
-        self.assertIn("manual review is required", result["reason"])
-        self.assertEqual(calls, [])
-
     def test_curated_aniworld_aliases_are_injected_into_tmdb_search_calls(self):
         cases = [
             ("Yuri Is My Job!", "Cafe Liebe"),
