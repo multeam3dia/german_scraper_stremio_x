@@ -349,7 +349,7 @@ def init_db() -> None:
             db.execute("INSERT INTO schema_version(version) VALUES (9)")
         elif row["version"] < 9:
             db.execute("UPDATE schema_version SET version = 9")
-        elif row["version"] > 8:
+        elif row["version"] > 9:
             raise RuntimeError("Catalog database schema is newer than this application")
 
 
@@ -401,6 +401,23 @@ def record_discovery(
             for key, value in (metadata or {}).items():
                 if value is not None:
                     merged_metadata[key] = value
+        # A user-confirmed correction is authoritative for this exact provider URL.
+        # Ignore stale automatic identity metadata and keep the canonical override.
+        if provider_url:
+            correction = db.execute(
+                """
+                SELECT target_imdb_id, target_title FROM identity_corrections
+                WHERE provider=? AND provider_url=?
+                """,
+                (provider, provider_url),
+            ).fetchone()
+            if correction:
+                imdb_id = correction["target_imdb_id"]
+                title = correction["target_title"]
+                merged_metadata = {}
+                metadata = None
+                genres = None
+                is_catalog_source = provider in get_catalog_providers(media_type)
         metadata_json = json.dumps(merged_metadata, ensure_ascii=False)
         db.execute(
             """
@@ -519,6 +536,23 @@ def record_unresolved_title(
     ).strip()
     now = _utc_now()
     with _connect() as db:
+        correction = db.execute(
+            """
+            SELECT target_imdb_id, target_title, created_at
+            FROM identity_corrections WHERE provider=? AND provider_url=?
+            """,
+            (provider, provider_url),
+        ).fetchone()
+        if correction:
+            db.execute(
+                """
+                UPDATE unresolved_provider_titles
+                SET resolved_imdb_id=?, resolved_title_id=NULL,
+                    resolved_at=?, last_error=NULL, resolver_last_error=NULL
+                WHERE provider=? AND provider_url=?
+                """,
+                (correction["target_imdb_id"], correction["created_at"], provider, provider_url),
+            )
         db.execute(
             """
             INSERT INTO unresolved_provider_titles(
