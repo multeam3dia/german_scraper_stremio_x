@@ -2088,6 +2088,17 @@ def find_tmdb_match(
                         "media_type_conflict": True,
                         "diagnostics": diagnostics,
                     }
+        if structural_rejection:
+            diagnostics["structural_rejection"] = True
+            return {
+                "status": "ambiguous",
+                "reason": "A plausible title candidate conflicts with the provider episode structure",
+                "media_type_conflict": bool(
+                    provider == "aniworld" and media_type == "series"
+                    and single_episode_aniworld_series
+                ),
+                "diagnostics": diagnostics,
+            }
         return {"status": "no_match", "reason": "No TMDB candidate had sufficient title or independent metadata evidence",
                 "diagnostics": diagnostics}
 
@@ -2151,9 +2162,22 @@ def find_tmdb_match(
         # year/metadata differences once multiple candidates exceed 1.0.
         return score
 
+    def confidence_score(
+        pair: tuple[float, dict[str, Any], float, int | None, float | None]
+    ) -> float:
+        # Keep raw scores for ranking/margins, but normalize confidence before
+        # applying the structure penalty so a score bonus cannot erase it.
+        score = adjusted_score(pair)
+        structure = structure_scores.get(pair[1].get("id"))
+        if structure and structure.get("mismatch"):
+            score = min(1.0, score + 0.05) - 0.05
+        else:
+            score = min(1.0, score)
+        return max(0.0, score)
+
     candidates.sort(key=adjusted_score, reverse=True)
     _base_score, best, title_score, candidate_year, best_genre_score = candidates[0]
-    best_score = min(1.0, adjusted_score(candidates[0]))
+    best_score = confidence_score(candidates[0])
     runner_up = candidates[1][0] if len(candidates) > 1 else 0.0
     margin = adjusted_score(candidates[0]) - (
         adjusted_score(candidates[1]) if len(candidates) > 1 else 0.0
