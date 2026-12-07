@@ -2141,8 +2141,9 @@ def find_tmdb_match(
         # veto: provider episode listings can be incomplete or grouped differently.
         # Keep a bounded penalty so a clearly superior title/year/metadata match
         # can still be assigned automatically.
+        score = min(1.0, score)
         if structure and structure.get("mismatch"):
-            score -= 0.08
+            score -= 0.05
         return score
 
     candidates.sort(key=adjusted_score, reverse=True)
