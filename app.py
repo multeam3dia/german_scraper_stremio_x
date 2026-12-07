@@ -15,6 +15,10 @@ from providers.lazy import (
 )
 from catalog_identity import (
     get_title as get_canonical_title,
+    get_provider_links as get_gsx_provider_links,
+    create_gsx_identity_correction_token,
+    get_gsx_identity_correction_request,
+    apply_gsx_identity_correction,
     get_unmatched_catalog_media_types,
     get_unmatched_catalog_titles,
 )
@@ -509,6 +513,35 @@ def _merge_cached_mdblist_metadata(
     return response
 
 
+def _attach_gsx_identity_correction_links(
+    response: dict, title_id: str, base_url: str
+) -> dict:
+    """Attach correction links for provider pages attached to a canonical GSX title."""
+    meta = response.get("meta") if isinstance(response, dict) else None
+    if not isinstance(meta, dict) or not base_url:
+        return response
+    try:
+        links = list(meta.get("links") or [])
+        for entry in get_gsx_provider_links(title_id):
+            token = create_gsx_identity_correction_token(
+                title_id, entry["provider"], entry["provider_url"]
+            )
+            provider_label = str(entry["provider"]).replace("_", " ").title()
+            links.append({
+                "name": f"Zuordnung korrigieren ({provider_label})",
+                "category": f"gsx-correction-{entry['provider']}",
+                "url": f"{base_url.rstrip('/')}/correction/{token}",
+            })
+        if links:
+            meta["links"] = links
+    except Exception as exc:
+        logger.warning(
+            "Could not attach GSX identity correction link for %s: %s",
+            title_id, type(exc).__name__,
+        )
+    return response
+
+
 def _attach_identity_correction_links(
     response: dict, media_type: str, imdb_id: str, base_url: str
 ) -> dict:
@@ -544,7 +577,9 @@ def _attach_identity_correction_links(
 @app.get("/correction/{token}", response_class=HTMLResponse)
 def correction_form(token: str):
     """Show the one-use correction form opened from a Stremio Meta Link."""
-    record = get_identity_correction_request(token)
+    record = get_gsx_identity_correction_request(token)
+    if record is None:
+        record = get_identity_correction_request(token)
     if not record or record.get("used_at"):
         return HTMLResponse(
             "<h1>Korrektur-Link ungültig</h1><p>Bitte öffne den Titel in Stremio erneut.</p>",
@@ -585,7 +620,10 @@ async def submit_identity_correction(token: str, request: Request):
     imdb_id = (payload.get("imdb_id") or [""])[-1].strip()
     title = (payload.get("title") or [""])[-1].strip()
     try:
-        result = apply_identity_correction(token, imdb_id, title)
+        if get_gsx_identity_correction_request(token) is not None:
+            result = apply_gsx_identity_correction(token, imdb_id, title)
+        else:
+            result = apply_identity_correction(token, imdb_id, title)
     except ValueError as exc:
         message = html.escape(str(exc))
         return HTMLResponse(
@@ -611,7 +649,8 @@ def get_meta(type: str, id: str):
             return {"meta": None}
         if type == "series":
             try:
-                return get_gsx_series_meta(title_id)
+                response = get_gsx_series_meta(title_id)
+                return _attach_gsx_identity_correction_links(response, title_id, base_url)
             except Exception as exc:
                 logger.error(
                     "GSX series metadata request failed for %s: %s",
@@ -633,7 +672,8 @@ def get_meta(type: str, id: str):
                 meta[key] = metadata[source]
         if canonical.get("year"):
             meta["releaseInfo"] = str(canonical["year"])
-        return {"meta": meta}
+        response = {"meta": meta}
+        return _attach_gsx_identity_correction_links(response, title_id, base_url)
 
     imdb_id = id.split(":", 1)[0]
     if type == "series":
