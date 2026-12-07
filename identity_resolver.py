@@ -2156,7 +2156,9 @@ def find_tmdb_match(
         # Keep a bounded penalty so a clearly superior title/year/metadata match
         # can still be assigned automatically.
         if structure and structure.get("mismatch"):
-            score -= 0.05
+            # Exact title/year evidence can outweigh an imperfect provider listing;
+            # partial or suffix-only titles need a stronger structure penalty.
+            score -= 0.05 if pair[2] >= 0.94 else 0.10
         # Keep the unbounded ranking score for candidate margins; clamp only
         # the final confidence exposed to callers. Clamping here collapses
         # year/metadata differences once multiple candidates exceed 1.0.
@@ -2170,7 +2172,8 @@ def find_tmdb_match(
         score = adjusted_score(pair)
         structure = structure_scores.get(pair[1].get("id"))
         if structure and structure.get("mismatch"):
-            score = min(1.0, score + 0.05) - 0.05
+            penalty = 0.05 if pair[2] >= 0.94 else 0.10
+            score = min(1.0, score + penalty) - penalty
         else:
             score = min(1.0, score)
         return max(0.0, score)
