@@ -287,16 +287,13 @@ class CatalogRouteTests(unittest.TestCase):
             provider_url="https://aniworld.to/anime/stream/provider-show",
             year=2020,
         )
-        token = catalog_db.create_identity_correction_token(
-            "series", "tt1111111", "aniworld",
-            "https://aniworld.to/anime/stream/provider-show",
-        )
         response = app._attach_identity_correction_links(
             {"meta": {"id": "tt1111111", "type": "series", "name": "Wrong Mapping"}},
             "series", "tt1111111", "https://addon.example",
         )
         self.assertEqual(len(response["meta"]["links"]), 1)
-        self.assertIn(f"/correction/{token}", response["meta"]["links"][0]["url"])
+        token = response["meta"]["links"][0]["url"].rsplit("/", 1)[-1]
+        self.assertTrue(token)
         form = app.correction_form(token)
         self.assertEqual(form.status_code, 200)
         self.assertIn("Richtige IMDb-ID", form.body.decode("utf-8"))
