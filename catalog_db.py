@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import secrets
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -304,7 +305,28 @@ def init_db() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_sync_outbox_pending
                 ON sync_outbox(status, next_attempt_at, id);
-            """
+            
+            CREATE TABLE IF NOT EXISTS identity_correction_tokens (
+                token TEXT PRIMARY KEY,
+                media_type TEXT NOT NULL CHECK(media_type IN ('movie', 'series')),
+                source_imdb_id TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                provider_url TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                used_at TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS identity_corrections (
+                provider TEXT NOT NULL,
+                provider_url TEXT NOT NULL,
+                media_type TEXT NOT NULL CHECK(media_type IN ('movie', 'series')),
+                source_imdb_id TEXT NOT NULL,
+                target_imdb_id TEXT NOT NULL,
+                target_title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (provider, provider_url)
+            );
+"""
         )
         unresolved_columns = {
             row["name"] for row in db.execute(
@@ -324,9 +346,9 @@ def init_db() -> None:
                 db.execute(f"ALTER TABLE unresolved_provider_titles ADD COLUMN {column} {declaration}")
         row = db.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
         if row is None:
-            db.execute("INSERT INTO schema_version(version) VALUES (8)")
-        elif row["version"] < 8:
-            db.execute("UPDATE schema_version SET version = 8")
+            db.execute("INSERT INTO schema_version(version) VALUES (9)")
+        elif row["version"] < 9:
+            db.execute("UPDATE schema_version SET version = 9")
         elif row["version"] > 8:
             raise RuntimeError("Catalog database schema is newer than this application")
 
@@ -1588,3 +1610,210 @@ def get_title_for_tracking(media_type: str, imdb_id: str) -> Optional[dict[str, 
     except (TypeError, ValueError):
         year = None
     return {"title": str(title or "").strip(), "year": year}
+
+
+def get_provider_entries_for_title(media_type: str, imdb_id: str) -> list[dict[str, Any]]:
+    """Return provider sources attached to one canonical IMDb title."""
+    if media_type not in MEDIA_TYPES or not IMDB_ID_RE.fullmatch(str(imdb_id or "")):
+        return []
+    with _connect() as db:
+        rows = db.execute(
+            """
+            SELECT provider, provider_title, provider_url, availability_status
+            FROM provider_entries
+            WHERE media_type=? AND imdb_id=?
+            ORDER BY provider
+            """,
+            (media_type, imdb_id),
+        ).fetchall()
+    return [dict(row) for row in rows if row["provider_url"]]
+
+
+def create_identity_correction_token(
+    media_type: str, imdb_id: str, provider: str, provider_url: str
+) -> str:
+    """Create a one-use capability token for correcting a provider mapping."""
+    if media_type not in MEDIA_TYPES or not IMDB_ID_RE.fullmatch(str(imdb_id or "")):
+        raise ValueError("Invalid source identity")
+    provider = str(provider or "").strip().lower()
+    provider_url = str(provider_url or "").strip()
+    if not provider or not provider_url:
+        raise ValueError("Provider source is required")
+    token = secrets.token_urlsafe(32)
+    with _connect() as db:
+        exists = db.execute(
+            """
+            SELECT 1 FROM provider_entries
+            WHERE media_type=? AND imdb_id=? AND provider=? AND provider_url=?
+            """,
+            (media_type, imdb_id, provider, provider_url),
+        ).fetchone()
+        if not exists:
+            raise ValueError("Provider entry no longer exists")
+        db.execute(
+            """
+            INSERT INTO identity_correction_tokens(
+                token, media_type, source_imdb_id, provider, provider_url, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (token, media_type, imdb_id, provider, provider_url, _utc_now()),
+        )
+    return token
+
+
+def get_identity_correction_request(token: str) -> Optional[dict[str, Any]]:
+    """Return the source context for a still-valid correction token."""
+    with _connect() as db:
+        row = db.execute(
+            """
+            SELECT t.token, t.media_type, t.source_imdb_id, t.provider,
+                   t.provider_url, t.created_at, t.used_at,
+                   COALESCE(pe.provider_title, t.source_imdb_id) AS provider_title,
+                   COALESCE(src.title, t.source_imdb_id) AS current_title
+            FROM identity_correction_tokens t
+            LEFT JOIN provider_entries pe
+              ON pe.media_type=t.media_type AND pe.imdb_id=t.source_imdb_id
+             AND pe.provider=t.provider AND pe.provider_url=t.provider_url
+            LEFT JOIN titles src
+              ON src.media_type=t.media_type AND src.imdb_id=t.source_imdb_id
+            WHERE t.token=?
+            """,
+            (str(token or ""),),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def apply_identity_correction(
+    token: str, target_imdb_id: str, target_title: str = ""
+) -> dict[str, str]:
+    """Move one provider source to a user-confirmed IMDb identity and audit it."""
+    target_imdb_id = str(target_imdb_id or "").strip()
+    target_title = str(target_title or "").strip()
+    if not IMDB_ID_RE.fullmatch(target_imdb_id):
+        raise ValueError("Bitte eine gültige IMDb-ID im Format tt1234567 angeben")
+    now = _utc_now()
+    with _connect() as db:
+        request = db.execute(
+            "SELECT * FROM identity_correction_tokens WHERE token=? AND used_at IS NULL",
+            (str(token or ""),),
+        ).fetchone()
+        if request is None:
+            raise ValueError("Dieser Korrektur-Link ist ungültig oder wurde bereits verwendet")
+        media_type = request["media_type"]
+        source_imdb_id = request["source_imdb_id"]
+        provider = request["provider"]
+        provider_url = request["provider_url"]
+        if source_imdb_id == target_imdb_id:
+            raise ValueError("Die neue IMDb-ID entspricht bereits der aktuellen Zuordnung")
+        source = db.execute(
+            """
+            SELECT * FROM provider_entries
+            WHERE media_type=? AND imdb_id=? AND provider=? AND provider_url=?
+            """,
+            (media_type, source_imdb_id, provider, provider_url),
+        ).fetchone()
+        if source is None:
+            raise ValueError("Der Provider-Eintrag existiert nicht mehr")
+        existing_target = db.execute(
+            "SELECT title FROM titles WHERE media_type=? AND imdb_id=?",
+            (media_type, target_imdb_id),
+        ).fetchone()
+        final_title = (
+            existing_target["title"] if existing_target
+            else (target_title or target_imdb_id)
+        )
+        if not existing_target:
+            db.execute(
+                """
+                INSERT INTO titles(
+                    media_type, imdb_id, title, first_seen_at, last_seen_at,
+                    last_verified_at, catalog_active
+                ) VALUES (?, ?, ?, ?, ?, ?, 1)
+                """,
+                (media_type, target_imdb_id, final_title, now, now, now),
+            )
+        db.execute(
+            """
+            INSERT INTO provider_entries(
+                media_type, imdb_id, provider, provider_title, provider_url,
+                availability_status, first_seen_at, last_seen_at, last_checked_at,
+                consecutive_misses, last_error
+            ) VALUES (?, ?, ?, ?, ?, 'available', ?, ?, ?, 0, NULL)
+            ON CONFLICT(media_type, imdb_id, provider) DO UPDATE SET
+                provider_title=excluded.provider_title,
+                provider_url=excluded.provider_url,
+                availability_status='available',
+                last_seen_at=excluded.last_seen_at,
+                last_checked_at=excluded.last_checked_at,
+                consecutive_misses=0,
+                last_error=NULL
+            """,
+            (
+                media_type, target_imdb_id, provider, source["provider_title"],
+                provider_url, source["first_seen_at"], now, now,
+            ),
+        )
+        db.execute(
+            """
+            DELETE FROM provider_entries
+            WHERE media_type=? AND imdb_id=? AND provider=? AND provider_url=?
+            """,
+            (media_type, source_imdb_id, provider, provider_url),
+        )
+        providers = get_catalog_providers(media_type)
+        placeholders = ",".join("?" for _ in providers) or "NULL"
+        db.execute(
+            f"""
+            UPDATE titles SET catalog_active=CASE WHEN EXISTS (
+                SELECT 1 FROM provider_entries
+                WHERE media_type=? AND imdb_id=? AND availability_status='available'
+                  AND provider IN ({placeholders})
+            ) THEN 1 ELSE 0 END
+            WHERE media_type=? AND imdb_id=?
+            """,
+            (media_type, target_imdb_id, *providers, media_type, target_imdb_id),
+        )
+        db.execute(
+            f"""
+            UPDATE titles SET catalog_active=CASE WHEN EXISTS (
+                SELECT 1 FROM provider_entries
+                WHERE media_type=? AND imdb_id=? AND availability_status='available'
+                  AND provider IN ({placeholders})
+            ) THEN 1 ELSE 0 END
+            WHERE media_type=? AND imdb_id=?
+            """,
+            (media_type, source_imdb_id, *providers, media_type, source_imdb_id),
+        )
+        db.execute(
+            """
+            INSERT INTO identity_corrections(
+                provider, provider_url, media_type, source_imdb_id,
+                target_imdb_id, target_title, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(provider, provider_url) DO UPDATE SET
+                media_type=excluded.media_type,
+                source_imdb_id=excluded.source_imdb_id,
+                target_imdb_id=excluded.target_imdb_id,
+                target_title=excluded.target_title,
+                created_at=excluded.created_at
+            """,
+            (provider, provider_url, media_type, source_imdb_id, target_imdb_id, final_title, now),
+        )
+        db.execute(
+            """
+            UPDATE unresolved_provider_titles
+            SET resolved_imdb_id=?, resolved_title_id=NULL, resolved_at=?,
+                last_error=NULL, resolver_last_error=NULL
+            WHERE provider=? AND provider_url=?
+            """,
+            (target_imdb_id, now, provider, provider_url),
+        )
+        db.execute(
+            "UPDATE identity_correction_tokens SET used_at=? WHERE token=?",
+            (now, token),
+        )
+    return {
+        "media_type": media_type, "provider": provider, "provider_url": provider_url,
+        "source_imdb_id": source_imdb_id, "target_imdb_id": target_imdb_id,
+        "target_title": final_title,
+    }
