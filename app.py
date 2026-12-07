@@ -1,4 +1,5 @@
 import os
+import html
 import uvicorn
 from urllib.parse import parse_qs, urlparse
 from fastapi import FastAPI, Request, HTTPException
@@ -33,6 +34,8 @@ from mdblist_tracking import (
 from catalog_db import (
     get_catalog_media_types, get_catalog_titles, get_title_metadata,
     init_db, list_genres, update_title_metadata,
+    get_provider_entries_for_title, create_identity_correction_token,
+    get_identity_correction_request, apply_identity_correction,
 )
 from playback_events import PlaybackEventError, playback_event_from_payload, stremio_player_event
 from simkl_tracking import (
@@ -506,9 +509,104 @@ def _merge_cached_mdblist_metadata(
     return response
 
 
+def _attach_identity_correction_links(
+    response: dict, media_type: str, imdb_id: str, base_url: str
+) -> dict:
+    """Attach one-use correction links for provider sources behind a catalog title."""
+    meta = response.get("meta") if isinstance(response, dict) else None
+    if not isinstance(meta, dict) or not base_url or media_type not in {"movie", "series"}:
+        return response
+    try:
+        entries = get_provider_entries_for_title(media_type, imdb_id)
+        links = list(meta.get("links") or [])
+        for entry in entries:
+            if entry.get("availability_status") != "available":
+                continue
+            token = create_identity_correction_token(
+                media_type, imdb_id, entry["provider"], entry["provider_url"]
+            )
+            provider_label = str(entry["provider"]).replace("_", " ").title()
+            links.append({
+                "name": f"Zuordnung korrigieren ({provider_label})",
+                "category": f"gsx-correction-{entry['provider']}",
+                "url": f"{base_url.rstrip('/')}/correction/{token}",
+            })
+        if links:
+            meta["links"] = links
+    except Exception as exc:
+        logger.warning(
+            "Could not attach identity correction link for %s %s: %s",
+            media_type, imdb_id, type(exc).__name__,
+        )
+    return response
+
+
+@app.get("/correction/{token}", response_class=HTMLResponse)
+def correction_form(token: str):
+    """Show the one-use correction form opened from a Stremio Meta Link."""
+    record = get_identity_correction_request(token)
+    if not record or record.get("used_at"):
+        return HTMLResponse(
+            "<h1>Korrektur-Link ungültig</h1><p>Bitte öffne den Titel in Stremio erneut.</p>",
+            status_code=404,
+        )
+    provider_title = html.escape(str(record.get("provider_title") or ""))
+    current_title = html.escape(str(record.get("current_title") or ""))
+    provider = html.escape(str(record.get("provider") or ""))
+    current_id = html.escape(str(record.get("source_imdb_id") or ""))
+    token_value = html.escape(token, quote=True)
+    page = f"""<!doctype html>
+<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zuordnung korrigieren – German Scraper</title>
+<style>
+body{{font:16px system-ui,sans-serif;max-width:620px;margin:48px auto;padding:0 20px;color:#222}}
+label{{display:block;margin:18px 0 6px;font-weight:600}}input{{box-sizing:border-box;width:100%;padding:12px;border:1px solid #aaa;border-radius:8px;font:inherit}}
+button{{margin-top:20px;padding:12px 18px;border:0;border-radius:8px;background:#2458a6;color:white;font:inherit;cursor:pointer}}
+small{{color:#555}}.current{{background:#f3f4f6;padding:14px;border-radius:8px}}
+</style>
+<h1>Falsche Zuordnung melden</h1>
+<p>Diese Korrektur ändert die Zuordnung in German Scraper X, nicht den öffentlichen IMDb-Datensatz.</p>
+<div class="current"><b>Quelle:</b> {provider}<br><b>Provider-Titel:</b> {provider_title}<br><b>Aktuelle Zuordnung:</b> {current_title} ({current_id})</div>
+<form method="post" action="/correction/{token_value}">
+<label for="imdb_id">Richtige IMDb-ID</label>
+<input id="imdb_id" name="imdb_id" required pattern="tt[0-9]{{7,10}}" placeholder="tt1234567" autocomplete="off">
+<small>Die IMDb-ID findest du in der URL des richtigen Titels auf IMDb.</small>
+<label for="title">Titel (optional)</label>
+<input id="title" name="title" maxlength="250" placeholder="Korrekte Titelbezeichnung">
+<button type="submit">Zuordnung speichern</button>
+</form></html>"""
+    return HTMLResponse(page)
+
+
+@app.post("/correction/{token}", response_class=HTMLResponse)
+async def submit_identity_correction(token: str, request: Request):
+    """Validate and persist a user-confirmed IMDb mapping correction."""
+    payload = parse_qs((await request.body()).decode("utf-8", errors="replace"))
+    imdb_id = (payload.get("imdb_id") or [""])[-1].strip()
+    title = (payload.get("title") or [""])[-1].strip()
+    try:
+        result = apply_identity_correction(token, imdb_id, title)
+    except ValueError as exc:
+        message = html.escape(str(exc))
+        return HTMLResponse(
+            f"<h1>Korrektur nicht gespeichert</h1><p>{message}</p><p><a href='/correction/{html.escape(token, quote=True)}'>Zurück zum Formular</a></p>",
+            status_code=400,
+        )
+    title_text = html.escape(result["target_title"])
+    imdb_text = html.escape(result["target_imdb_id"])
+    provider_text = html.escape(result["provider"])
+    return HTMLResponse(
+        f"<h1>Zuordnung gespeichert</h1><p>{provider_text} ist jetzt {title_text} ({imdb_text}) zugeordnet.</p><p>Die Korrektur wird bei künftigen Resolver-Läufen beibehalten.</p>"
+    )
+
+
 @app.get("/meta/{type}/{id}.json")
-def get_meta(type: str, id: str):
+def get_meta(type: str, id: str, request: Request | None = None):
     """Return metadata for legacy IMDb IDs and canonical GSX IDs."""
+    base_url = (
+        os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+        or (str(request.base_url).rstrip("/") if request is not None else "")
+    )
     if id.startswith("gsx:"):
         title_id = ":".join(id.split(":")[:3])
         canonical = get_canonical_title(title_id)
@@ -545,7 +643,8 @@ def get_meta(type: str, id: str):
         try:
             response = get_series_meta(imdb_id)
             response = _ensure_mdblist_metadata_on_demand(response, "series", imdb_id)
-            return _merge_cached_mdblist_metadata(response, "series", imdb_id)
+            response = _merge_cached_mdblist_metadata(response, "series", imdb_id)
+            return _attach_identity_correction_links(response, "series", imdb_id, base_url)
         except Exception as exc:
             logger.error(
                 "Series metadata request failed for %s: %s: %s",
@@ -557,16 +656,16 @@ def get_meta(type: str, id: str):
                 # structure-cache failure must not hide the series episode list.
                 response = {"meta": dict(fallback)}
                 response = _ensure_mdblist_metadata_on_demand(response, "series", imdb_id)
-                return _merge_cached_mdblist_metadata(
-                    response, "series", imdb_id
-                )
+                response = _merge_cached_mdblist_metadata(response, "series", imdb_id)
+                return _attach_identity_correction_links(response, "series", imdb_id, base_url)
             return {"meta": None}
 
     if type == "movie":
         meta = get_metadata("movie", imdb_id)
         response = {"meta": meta} if isinstance(meta, dict) else {"meta": None}
         response = _ensure_mdblist_metadata_on_demand(response, "movie", imdb_id)
-        return _merge_cached_mdblist_metadata(response, "movie", imdb_id)
+        response = _merge_cached_mdblist_metadata(response, "movie", imdb_id)
+        return _attach_identity_correction_links(response, "movie", imdb_id, base_url)
 
     return {"meta": None}
 
