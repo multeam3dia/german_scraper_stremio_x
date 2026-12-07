@@ -139,6 +139,22 @@ collection) is not assigned one page-level IMDb identity. It remains ambiguous
 until the individual film parts can be represented separately. This avoids
 merging multiple films into one catalog title.
 
+## Korrekturen von IMDb-Zuordnungen in Stremio
+
+Auf der Detailseite eines Titels kann German Scraper X einen Link
+**„Zuordnung korrigieren“** anzeigen. Dafür muss `PUBLIC_BASE_URL` auf die
+öffentlich erreichbare Basis-URL des Addons gesetzt sein, zum Beispiel
+`https://addon.example.com`. Der Link öffnet ein kleines Formular außerhalb
+von Stremio, da Addons keine eigenen Eingabeformulare in die native Detailseite
+einbetten können.
+
+Die Korrektur nimmt eine IMDb-ID entgegen und verschiebt genau den betroffenen
+Provider-Eintrag (AniWorld oder SerienStream) auf diese Identität. Die Änderung
+wird in SQLite protokolliert und hat für dieselbe Provider-URL Vorrang vor
+späteren automatischen Resolver-Ergebnissen. Der Korrektur-Link ist ein
+einmalig verwendbares Zugriffstoken. Die Änderung betrifft ausschließlich die
+Zuordnung in German Scraper X; sie bearbeitet nicht den öffentlichen IMDb-Datensatz.
+
 ## TMDB metadata enrichment
 
 After titles have a verified IMDb ID, enrich their display metadata and
