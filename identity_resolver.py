@@ -1963,7 +1963,10 @@ def find_tmdb_match(
         and type(provider_structure.get("episode_count")) is int
         and provider_structure.get("episode_count") == 1
     )
-    if not candidates or structural_rejection or single_episode_aniworld_series:
+    # A rejected structural candidate must not trigger the movie/type-correction
+    # path when another TV candidate already passed the normal identity checks.
+    # Structure mismatches only trigger fallback probing when no TV candidate survived.
+    if not candidates or single_episode_aniworld_series:
         diagnostics = {
             "provider_title": provider_title, "provider_year": provider_year,
             "provider_genres": provider_genres,
