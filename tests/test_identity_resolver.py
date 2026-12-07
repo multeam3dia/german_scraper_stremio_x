@@ -419,6 +419,35 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertNotEqual(result.get("tmdb_id"), 998812, result)
         self.assertNotEqual(result.get("imdb_id"), "tt3615002", result)
 
+    def test_user_corrected_nozaki_kun_identity_accepts_verified_candidate(self):
+        """The corrected provider identity can still resolve to the user's verified IMDb ID."""
+        verified_candidate = {
+            "id": 361500,
+            "name": "Monthly Girls' Nozaki-kun",
+            "original_name": "月刊少女野崎くん",
+            "first_air_date": "2014-07-07",
+        }
+
+        def fake_get(path, params):
+            if path == "/search/tv":
+                return {"results": [verified_candidate]}
+            if path == "/tv/361500/external_ids":
+                return {"imdb_id": "tt3615002"}
+            return {}
+
+        result = find_tmdb_match(
+            {
+                "provider": "aniworld",
+                "media_type": "series",
+                "provider_title": "Monthly Girls' Nozaki-kun",
+                "year": 2014,
+            },
+            search_fn=fake_get,
+        )
+        self.assertEqual(result["status"], "matched", result)
+        self.assertEqual(result["tmdb_id"], 361500)
+        self.assertEqual(result["imdb_id"], "tt3615002")
+
     def test_user_rejected_candidate_is_not_auto_matched(self):
         """A manually rejected candidate remains rejected by title evidence alone."""
         rejected_candidate = {
