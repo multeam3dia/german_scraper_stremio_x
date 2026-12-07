@@ -309,6 +309,34 @@ class CatalogRouteTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             catalog_db.apply_identity_correction(token, "tt3333333", "Another Show")
 
+    def test_manual_identity_correction_wins_over_future_provider_recrawls(self):
+        provider_url = "https://serienstream.to/serie/example"
+        catalog_db.record_discovery(
+            "series", "tt4444444", "serienstream", "Wrong Mapping",
+            provider_title="Provider Example", provider_url=provider_url,
+        )
+        token = catalog_db.create_identity_correction_token(
+            "series", "tt4444444", "serienstream", provider_url,
+        )
+        catalog_db.apply_identity_correction(token, "tt5555555", "Correct Mapping")
+
+        # A later automatic resolver/crawler result for the old ID must not undo
+        # the user's explicit correction for this exact provider URL.
+        catalog_db.record_discovery(
+            "series", "tt4444444", "serienstream", "Wrong Mapping",
+            provider_title="Provider Example", provider_url=provider_url,
+        )
+        catalog_db.record_unresolved_title(
+            "serienstream", provider_url, "Provider Example", "series",
+        )
+        self.assertEqual(
+            catalog_db.get_provider_entries_for_title("series", "tt4444444"), []
+        )
+        corrected = catalog_db.get_provider_entries_for_title("series", "tt5555555")
+        self.assertEqual(len(corrected), 1)
+        self.assertEqual(corrected[0]["provider_url"], provider_url)
+        self.assertEqual(catalog_db.get_unresolved_titles(provider="serienstream"), [])
+
     def test_identity_correction_rejects_invalid_imdb_ids(self):
         catalog_db.record_discovery(
             "series", "tt3333333", "aniworld", "Source",
