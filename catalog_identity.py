@@ -12,6 +12,8 @@ import os
 import re
 import sqlite3
 import uuid
+import secrets
+from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -96,6 +98,18 @@ def init_identity_schema() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_canonical_provider_links_title
                 ON canonical_provider_links(title_id, provider);
+
+            CREATE TABLE IF NOT EXISTS gsx_identity_correction_tokens (
+                token TEXT PRIMARY KEY,
+                title_id TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                provider_url TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                used_at TEXT,
+                FOREIGN KEY(title_id) REFERENCES canonical_titles(title_id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_gsx_correction_tokens_created
+                ON gsx_identity_correction_tokens(created_at);
             """
         )
 
@@ -382,3 +396,123 @@ def get_unmatched_catalog_titles(
         item["metadata"] = json.loads(item.pop("metadata_json") or "{}")
         results.append(item)
     return results
+
+def create_gsx_identity_correction_token(
+    title_id: str, provider: str, provider_url: str
+) -> str:
+    """Create a one-use correction token for a canonical GSX provider link."""
+    title_id = _validate_title_id(title_id)
+    provider = str(provider or "").strip().lower()
+    provider_url = str(provider_url or "").strip()
+    if not provider or not provider_url:
+        raise ValueError("Provider source is required")
+    token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as db:
+        db.execute(
+            "DELETE FROM gsx_identity_correction_tokens WHERE created_at < ? OR used_at IS NOT NULL",
+            ((datetime.now(timezone.utc) - timedelta(days=30)).isoformat(),),
+        )
+        exists = db.execute(
+            """SELECT 1 FROM canonical_provider_links
+               WHERE title_id=? AND provider=? AND provider_url=?
+                 AND availability_status='available'""",
+            (title_id, provider, provider_url),
+        ).fetchone()
+        if not exists:
+            raise ValueError("Provider entry no longer exists")
+        db.execute(
+            """INSERT INTO gsx_identity_correction_tokens(
+                   token,title_id,provider,provider_url,created_at
+               ) VALUES(?,?,?,?,?)""",
+            (token, title_id, provider, provider_url, now),
+        )
+    return token
+
+
+def get_gsx_identity_correction_request(token: str) -> dict[str, Any] | None:
+    """Return context for an unused GSX correction token."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    with _connect() as db:
+        row = db.execute(
+            """SELECT t.token,t.title_id,t.provider,t.provider_url,t.created_at,t.used_at,
+                      p.provider_title,c.title AS current_title
+               FROM gsx_identity_correction_tokens t
+               JOIN canonical_provider_links p
+                 ON p.title_id=t.title_id AND p.provider=t.provider
+                AND p.provider_url=t.provider_url
+               JOIN canonical_titles c ON c.title_id=t.title_id
+               WHERE t.token=? AND t.created_at>=?""",
+            (str(token or ""), cutoff),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def apply_gsx_identity_correction(
+    token: str, target_imdb_id: str, target_title: str = ""
+) -> dict[str, str]:
+    """Move a canonical provider URL to the GSX title identified by an IMDb ID."""
+    target_imdb_id = str(target_imdb_id or "").strip()
+    target_title = str(target_title or "").strip()
+    if not IMDB_ID_RE.fullmatch(target_imdb_id):
+        raise ValueError("Bitte eine gültige IMDb-ID im Format tt1234567 angeben")
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as db:
+        request = db.execute(
+            """SELECT * FROM gsx_identity_correction_tokens
+               WHERE token=? AND used_at IS NULL AND created_at>=?""",
+            (str(token or ""), (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()),
+        ).fetchone()
+        if request is None:
+            raise ValueError("Dieser Korrektur-Link ist ungültig oder wurde bereits verwendet")
+        source = db.execute(
+            "SELECT title_id,media_type FROM canonical_titles WHERE title_id=?",
+            (request["title_id"],),
+        ).fetchone()
+        link = db.execute(
+            """SELECT provider_title FROM canonical_provider_links
+               WHERE title_id=? AND provider=? AND provider_url=?""",
+            (request["title_id"], request["provider"], request["provider_url"]),
+        ).fetchone()
+        if source is None or link is None:
+            raise ValueError("Der Provider-Eintrag existiert nicht mehr")
+        existing = db.execute(
+            """SELECT title_id FROM external_title_ids
+               WHERE media_type=? AND namespace='imdb' AND external_id=?""",
+            (source["media_type"], target_imdb_id),
+        ).fetchone()
+        if existing:
+            target_id = str(existing["title_id"])
+            if target_id == request["title_id"]:
+                raise ValueError("Die IMDb-ID entspricht bereits der aktuellen Zuordnung")
+        else:
+            target_id = f"gsx:{source['media_type']}:{uuid.uuid4().hex}"
+            db.execute(
+                """INSERT INTO canonical_titles(title_id,media_type,title,created_at,updated_at)
+                   VALUES(?,?,?,?,?)""",
+                (target_id, source["media_type"], target_title or target_imdb_id, now, now),
+            )
+            db.execute(
+                """INSERT INTO external_title_ids(
+                       media_type,namespace,external_id,title_id,source,confidence,verified
+                   ) VALUES(?,'imdb',?,?, 'user-correction',1.0,1)""",
+                (source["media_type"], target_imdb_id, target_id),
+            )
+        db.execute(
+            """UPDATE canonical_provider_links SET title_id=?,updated_at=?
+               WHERE title_id=? AND provider=? AND provider_url=?""",
+            (target_id, now, request["title_id"], request["provider"], request["provider_url"]),
+        )
+        db.execute(
+            "UPDATE gsx_identity_correction_tokens SET used_at=? WHERE token=?",
+            (now, str(token or "")),
+        )
+        target = db.execute(
+            "SELECT title FROM canonical_titles WHERE title_id=?", (target_id,)
+        ).fetchone()
+    return {
+        "provider": str(request["provider"]),
+        "target_imdb_id": target_imdb_id,
+        "target_title": str(target["title"]),
+        "target_title_id": target_id,
+    }
