@@ -248,6 +248,47 @@ class CatalogRouteTests(unittest.TestCase):
         self.assertEqual(response, expected)
         resolver.assert_called_once_with(title_id)
 
+    def test_gsx_meta_includes_correction_link_and_moves_provider_link(self):
+        title_id = create_title("series", "Wrong GSX title")
+        provider_url = "https://aniworld.to/anime/stream/wrong-gsx-title"
+        link_provider_title(
+            title_id, "aniworld", provider_url,
+            provider_title="Provider title for correction",
+        )
+        expected = {
+            "meta": {
+                "id": title_id, "type": "series",
+                "name": "Wrong GSX title", "videos": [],
+            }
+        }
+        with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://addon.example"}), patch(
+            "app.get_gsx_series_meta", return_value=expected
+        ):
+            response = app.get_meta("series", title_id)
+
+        links = response["meta"].get("links", [])
+        self.assertEqual(len(links), 1)
+        self.assertEqual(links[0]["name"], "Zuordnung korrigieren (Aniworld)")
+        token = links[0]["url"].rsplit("/", 1)[-1]
+        form = app.correction_form(token)
+        self.assertEqual(form.status_code, 200)
+        self.assertIn("Provider title for correction", form.body.decode("utf-8"))
+
+        result = app.apply_gsx_identity_correction(token, "tt7654321", "Correct GSX title")
+        self.assertEqual(result["target_imdb_id"], "tt7654321")
+        self.assertEqual(result["target_title"], "Correct GSX title")
+        self.assertEqual(
+            app.get_gsx_provider_links(title_id), []
+        )
+        corrected = app.get_canonical_title(result["target_title_id"])
+        self.assertEqual(corrected["external_ids"]["imdb"]["id"], "tt7654321")
+        self.assertEqual(
+            app.get_gsx_provider_links(result["target_title_id"])[0]["provider_url"],
+            provider_url,
+        )
+        with self.assertRaises(ValueError):
+            app.apply_gsx_identity_correction(token, "tt7654322", "Second target")
+
     def test_gsx_series_stream_route_uses_canonical_provider_resolver(self):
         title_id = create_title("series", "Series without IMDb")
         episode_id = f"{title_id}:1:2"
