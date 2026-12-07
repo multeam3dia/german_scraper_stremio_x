@@ -432,6 +432,7 @@ def create_gsx_identity_correction_token(
 
 def get_gsx_identity_correction_request(token: str) -> dict[str, Any] | None:
     """Return context for an unused GSX correction token."""
+    init_identity_schema()
     cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
     with _connect() as db:
         row = db.execute(
@@ -456,6 +457,7 @@ def apply_gsx_identity_correction(
     target_title = str(target_title or "").strip()
     if not IMDB_ID_RE.fullmatch(target_imdb_id):
         raise ValueError("Bitte eine gültige IMDb-ID im Format tt1234567 angeben")
+    init_identity_schema()
     now = datetime.now(timezone.utc).isoformat()
     with _connect() as db:
         request = db.execute(
