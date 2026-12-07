@@ -1950,6 +1950,48 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertEqual(result["actor_score"], 1.0)
         self.assertEqual(result["director_score"], 1.0)
 
+    def test_strong_exact_title_and_year_can_outweigh_episode_structure_mismatch(self):
+        candidate_id = 9876543212
+
+        def fake_get(path, params):
+            if path == "/search/tv":
+                return {"results": [{
+                    "id": candidate_id, "name": "Structure Mismatch Fixture",
+                    "original_name": "Structure Mismatch Fixture",
+                    "first_air_date": "2018-01-01",
+                }]}
+            if path == f"/tv/{candidate_id}":
+                return {
+                    "number_of_seasons": 2, "number_of_episodes": 20,
+                    "seasons": [
+                        {"season_number": 1, "episode_count": 10},
+                        {"season_number": 2, "episode_count": 10},
+                    ],
+                }
+            if path == f"/tv/{candidate_id}/external_ids":
+                return {"imdb_id": "tt12345678"}
+            return {}
+
+        result = find_tmdb_match(
+            {
+                "provider": "aniworld", "media_type": "series",
+                "provider_title": "Structure Mismatch Fixture", "year": 2018,
+                "metadata": {
+                    "provider_structure": {
+                        "complete": True, "season_count": 1, "episode_count": 3,
+                        "seasons": [{"season_number": 1, "episode_count": 3}],
+                    },
+                },
+            },
+            search_fn=fake_get,
+        )
+        self.assertEqual(result["status"], "matched", result)
+        self.assertEqual(result["tmdb_id"], candidate_id)
+        self.assertEqual(result["imdb_id"], "tt12345678")
+        candidate = result["diagnostics"]["candidates"][0]
+        self.assertTrue(candidate["structure"]["mismatch"])
+        self.assertLess(result["score"], 1.0)
+
     def test_exact_year_cast_and_episode_structure_rescue_very_fuzzy_title(self):
         # Synthetic regression: lower title similarity is accepted only with exact
         # year, strong actor overlap, and a matching complete episode structure.
