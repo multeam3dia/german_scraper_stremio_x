@@ -601,12 +601,9 @@ async def submit_identity_correction(token: str, request: Request):
 
 
 @app.get("/meta/{type}/{id}.json")
-def get_meta(type: str, id: str, request: Request | None = None):
+def get_meta(type: str, id: str):
     """Return metadata for legacy IMDb IDs and canonical GSX IDs."""
-    base_url = (
-        os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
-        or (str(request.base_url).rstrip("/") if request is not None else "")
-    )
+    base_url = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
     if id.startswith("gsx:"):
         title_id = ":".join(id.split(":")[:3])
         canonical = get_canonical_title(title_id)
