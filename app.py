@@ -863,8 +863,8 @@ def _episode_identity_correction_streams(media_type: str, video_id: str) -> list
             )
             provider_label = str(entry["provider"]).replace("_", " ").title()
             correction_streams.append({
-                "name": "Korrektur",
-                "title": f"Falsche Zuordnung melden ({provider_label})",
+                "name": "Zuordnung korrigieren",
+                "title": f"Falscher Titel? Richtige Zuordnung für {provider_label} melden",
                 "externalUrl": f"{base_url}/correction/{token}",
             })
         return correction_streams

@@ -217,9 +217,9 @@ class CatalogRouteTests(unittest.TestCase):
         self.assertEqual(response["streams"][0], playable[0])
         self.assertEqual(len(response["streams"]), 2)
         correction = response["streams"][1]
-        self.assertEqual(correction["name"], "Korrektur")
+        self.assertEqual(correction["name"], "Zuordnung korrigieren")
         self.assertEqual(
-            correction["title"], "Falsche Zuordnung melden (Aniworld)"
+            correction["title"], "Falscher Titel? Richtige Zuordnung für Aniworld melden"
         )
         self.assertTrue(correction["externalUrl"].startswith(
             "https://addon.example/correction/"
