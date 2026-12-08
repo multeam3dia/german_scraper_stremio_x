@@ -2798,7 +2798,7 @@ class IdentityResolverTests(unittest.TestCase):
             decision_mode="coverage",
         )
         self.assertEqual(coverage["status"], "matched", coverage)
-        self.assertEqual(coverage["media_type"], "movie")
+        self.assertEqual(coverage["media_type_correction"]["to"], "movie")
         self.assertEqual(coverage["confidence_band"], "high")
         self.assertEqual(
             coverage["media_type_correction"]["from"], "series"
