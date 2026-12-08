@@ -789,8 +789,91 @@ def get_stream(type: str, id: str):
         if not media_id.startswith("gsx"):
             queue_verified_title(type, media_id)
 
+    # Keep correction actions after all playable streams. They use externalUrl,
+    # so they must not pass through the direct-media URL deduplication above.
+    unique_streams.extend(_episode_identity_correction_streams(type, id))
     return {"streams": unique_streams}
 
+
+
+def _episode_identity_correction_streams(media_type: str, video_id: str) -> list:
+    """Build browser-opening correction entries only for a series' first episode."""
+    if media_type != "series":
+        return []
+    base_url = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+    if not base_url or not _local_catalog_enabled():
+        return []
+
+    parts = str(video_id).split(":")
+    title_id = None
+    entries = []
+    try:
+        if len(parts) == 5 and parts[0] == "gsx":
+            title_id = ":".join(parts[:3])
+            season, episode = int(parts[3]), int(parts[4])
+            if season != 1 or episode != 1:
+                return []
+            entries = get_gsx_provider_links(title_id)
+            token_factory = create_gsx_identity_correction_token
+            token_args = lambda entry: (
+                title_id, entry["provider"], entry["provider_url"]
+            )
+        elif len(parts) >= 3:
+            imdb_id = parts[0]
+            season, episode = int(parts[1]), int(parts[2])
+            if season != 1 or episode != 1:
+                return []
+            seen_urls = set()
+            entries = []
+            for entry in get_provider_entries_for_title("series", imdb_id):
+                if entry.get("availability_status") != "available":
+                    continue
+                if entry.get("provider_url") and entry["provider_url"] not in seen_urls:
+                    entries.append(entry)
+                    seen_urls.add(entry["provider_url"])
+
+            canonical = get_gsx_title_by_external_id("series", "imdb", imdb_id)
+            if canonical:
+                for entry in get_gsx_provider_links(canonical["title_id"]):
+                    if entry.get("provider_url") and entry["provider_url"] not in seen_urls:
+                        entries.append(entry)
+                        seen_urls.add(entry["provider_url"])
+
+            def token_factory(entry):
+                if canonical and entry in get_gsx_provider_links(canonical["title_id"]):
+                    return create_gsx_identity_correction_token(
+                        canonical["title_id"], entry["provider"], entry["provider_url"]
+                    )
+                return create_identity_correction_token(
+                    "series", imdb_id, entry["provider"], entry["provider_url"]
+                )
+
+            token_args = lambda entry: ()
+        else:
+            return []
+
+        correction_streams = []
+        for entry in entries:
+            if not entry.get("provider_url"):
+                continue
+            token = (
+                token_factory(*token_args(entry))
+                if token_args(entry)
+                else token_factory(entry)
+            )
+            provider_label = str(entry["provider"]).replace("_", " ").title()
+            correction_streams.append({
+                "name": "Korrektur",
+                "title": f"Falsche Zuordnung melden ({provider_label})",
+                "externalUrl": f"{base_url}/correction/{token}",
+            })
+        return correction_streams
+    except Exception as exc:
+        logger.warning(
+            "Could not create episode identity correction entry for %s: %s",
+            video_id, type(exc).__name__,
+        )
+        return []
 
 def _require_tokenized_addon(request: Request) -> None:
     token_configured = bool(os.getenv("PLAYER_EVENT_PATH_TOKEN", "").strip())

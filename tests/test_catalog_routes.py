@@ -201,6 +201,48 @@ class CatalogRouteTests(unittest.TestCase):
 
 
 
+
+    def test_first_episode_streams_append_correction_action_after_playable_streams(self):
+        provider_url = "https://aniworld.to/anime/stream/provider-show"
+        catalog_db.record_discovery(
+            "series", "tt1234567", "aniworld", "Provider title",
+            provider_title="Provider title", provider_url=provider_url,
+        )
+        playable = [{"name": "720p", "url": "https://cdn.example/episode.mp4"}]
+        with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://addon.example"}), patch(
+            "app.get_series_streams_for_episode", return_value=playable
+        ):
+            response = app.get_stream("series", "tt1234567:1:1")
+
+        self.assertEqual(response["streams"][0], playable[0])
+        self.assertEqual(len(response["streams"]), 2)
+        correction = response["streams"][1]
+        self.assertEqual(correction["name"], "Korrektur")
+        self.assertEqual(
+            correction["title"], "Falsche Zuordnung melden (Aniworld)"
+        )
+        self.assertTrue(correction["externalUrl"].startswith(
+            "https://addon.example/correction/"
+        ))
+        token = correction["externalUrl"].rsplit("/", 1)[-1]
+        form = app.correction_form(token)
+        self.assertEqual(form.status_code, 200)
+        self.assertIn("Richtige IMDb-ID", form.body.decode("utf-8"))
+
+    def test_correction_action_is_not_added_to_later_episodes(self):
+        provider_url = "https://aniworld.to/anime/stream/provider-show"
+        catalog_db.record_discovery(
+            "series", "tt1234567", "aniworld", "Provider title",
+            provider_title="Provider title", provider_url=provider_url,
+        )
+        playable = [{"name": "720p", "url": "https://cdn.example/episode.mp4"}]
+        with patch.dict(os.environ, {"PUBLIC_BASE_URL": "https://addon.example"}), patch(
+            "app.get_series_streams_for_episode", return_value=playable
+        ):
+            response = app.get_stream("series", "tt1234567:1:2")
+        self.assertEqual(response["streams"], playable)
+
+
     def test_gsx_titles_without_imdb_are_listed_in_separate_catalog(self):
         title_id = create_title(
             "series", "Series without IMDb", year=2024,
