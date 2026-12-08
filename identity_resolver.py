@@ -2106,7 +2106,11 @@ def find_tmdb_match(
                 )
                 coverage_structure_allows_movie = (
                     not isinstance(provider_structure, dict)
-                    or provider_structure.get("episode_count") in (None, 1)
+                    or provider_structure.get("episode_count") is None
+                    or (
+                        type(provider_structure.get("episode_count")) is int
+                        and provider_structure.get("episode_count") == 1
+                    )
                 )
                 coverage_movie_correction = (
                     decision_mode == "coverage"
@@ -2127,7 +2131,11 @@ def find_tmdb_match(
                     correction = {
                         "from": "series",
                         "to": "movie",
-                        "reason": "exact_year_and_multiple_independent_metadata_signals",
+                        "reason": (
+                            "coverage_evidence_and_single_episode_structure"
+                            if coverage_movie_correction
+                            else "exact_year_and_multiple_independent_metadata_signals"
+                        ),
                         "strong_metadata_signals": strong_signal_count,
                     }
                     return {
