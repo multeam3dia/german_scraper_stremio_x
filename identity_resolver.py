@@ -2641,6 +2641,13 @@ def resolve_unresolved_titles(
         }
         summary["results"].append(result_row)
         status = result["status"]
+        band = result.get("confidence_band")
+        if band in summary["confidence_bands"]:
+            summary["confidence_bands"][band] += 1
+        if status in {"matched", "identified"} and decision_mode == "coverage":
+            summary["coverage_assigned"] += 1
+            if result.get("uncertain"):
+                summary["coverage_uncertain_assigned"] += 1
         if status in {"matched", "identified"}:
             if status == "matched":
                 summary["matched"] += 1
