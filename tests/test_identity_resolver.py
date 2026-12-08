@@ -2107,6 +2107,49 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertTrue(candidate["structure"]["mismatch"])
         self.assertLess(result["score"], 1.0)
 
+    def test_coverage_mode_can_rank_strong_title_despite_structure_mismatch(self):
+        candidate_id = 9876543299
+
+        def fake_get(path, params):
+            if path == "/search/tv":
+                return {"results": [{
+                    "id": candidate_id, "name": "Coverage Structure Fixture",
+                    "original_name": "Coverage Structure Fixture",
+                    "first_air_date": "2018-01-01",
+                }]}
+            if path == f"/tv/{candidate_id}":
+                return {
+                    "number_of_seasons": 2, "number_of_episodes": 20,
+                    "seasons": [
+                        {"season_number": 1, "episode_count": 10},
+                        {"season_number": 2, "episode_count": 10},
+                    ],
+                }
+            if path == f"/tv/{candidate_id}/external_ids":
+                return {"imdb_id": "tt12345679"}
+            return {}
+
+        record = {
+            "provider": "aniworld", "media_type": "series",
+            "provider_title": "Coverage Structure Fixture",
+            "metadata": {
+                "provider_structure": {
+                    "complete": True, "season_count": 1, "episode_count": 3,
+                    "seasons": [{"season_number": 1, "episode_count": 3}],
+                },
+            },
+        }
+        legacy = find_tmdb_match(record, search_fn=fake_get)
+        self.assertEqual(legacy["status"], "ambiguous")
+
+        coverage = find_tmdb_match(
+            record, search_fn=fake_get, decision_mode="coverage"
+        )
+        self.assertEqual(coverage["status"], "matched", coverage)
+        self.assertEqual(coverage["tmdb_id"], candidate_id)
+        self.assertTrue(coverage["diagnostics"]["candidates"][0]["structure"]["mismatch"])
+        self.assertEqual(coverage["confidence_band"], "high")
+
     def test_exact_year_cast_and_episode_structure_rescue_very_fuzzy_title(self):
         # Synthetic regression: lower title similarity is accepted only with exact
         # year, strong actor overlap, and a matching complete episode structure.
