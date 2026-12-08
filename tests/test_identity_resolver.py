@@ -2804,6 +2804,63 @@ class IdentityResolverTests(unittest.TestCase):
             coverage["media_type_correction"]["from"], "series"
         )
 
+    def test_coverage_movie_correction_rejects_multi_episode_provider_structure(self):
+        def fake_get(path, params):
+            if path == "/search/tv":
+                return {"results": []}
+            if path == "/search/movie":
+                return {"results": [{
+                    "id": 11875, "title": "Tokyo Godfathers",
+                    "original_title": "東京ゴッドファーザーズ",
+                    "release_date": "2003-12-29",
+                }]}
+            if path == "/movie/11875/external_ids":
+                return {"imdb_id": "tt0388473"}
+            return {}
+
+        result = find_tmdb_match({
+            "provider": "aniworld", "media_type": "series",
+            "provider_title": "Tokyo Godfathers", "year": 2003,
+            "metadata": {"provider_structure": {
+                "complete": True, "season_count": 1, "episode_count": 12,
+                "seasons": [{"season_number": 1, "episode_count": 12}],
+            }},
+        }, search_fn=fake_get, decision_mode="coverage")
+
+        self.assertNotEqual(result.get("status"), "matched")
+        self.assertNotIn("media_type_correction", result)
+
+    def test_coverage_movie_probe_does_not_override_surviving_tv_match_without_metadata(self):
+        def fake_get(path, params):
+            if path == "/search/tv":
+                return {"results": [{
+                    "id": 72001, "name": "One Episode Show",
+                    "original_name": "One Episode Show", "first_air_date": "2021-01-01",
+                }]}
+            if path == "/search/movie":
+                return {"results": [{
+                    "id": 72002, "title": "One Episode Show",
+                    "original_title": "One Episode Show", "release_date": "2021-01-01",
+                }]}
+            if path == "/tv/72001/external_ids":
+                return {"imdb_id": "tt12345679"}
+            if path == "/movie/72002/external_ids":
+                return {"imdb_id": "tt12345680"}
+            return {}
+
+        result = find_tmdb_match({
+            "provider": "aniworld", "media_type": "series",
+            "provider_title": "One Episode Show", "year": 2021,
+            "metadata": {"provider_structure": {
+                "complete": True, "season_count": 1, "episode_count": 1,
+                "seasons": [{"season_number": 1, "episode_count": 1}],
+            }},
+        }, search_fn=fake_get, decision_mode="coverage")
+
+        self.assertEqual(result["status"], "matched", result)
+        self.assertEqual(result["media_type"], "series")
+        self.assertNotIn("media_type_correction", result)
+
     def test_exact_series_match_does_not_probe_movie_endpoint(self):
         calls = []
 
