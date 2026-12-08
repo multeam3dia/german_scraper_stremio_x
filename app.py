@@ -15,6 +15,7 @@ from providers.lazy import (
 )
 from catalog_identity import (
     get_title as get_canonical_title,
+    get_title_by_external_id as get_gsx_title_by_external_id,
     get_provider_links as get_gsx_provider_links,
     create_gsx_identity_correction_token,
     get_gsx_identity_correction_request,
@@ -552,6 +553,26 @@ def _attach_identity_correction_links(
     try:
         entries = get_provider_entries_for_title(media_type, imdb_id)
         links = list(meta.get("links") or [])
+        # A title may be served through the legacy IMDb route while its
+        # provider URLs live in the canonical GSX identity store.
+        canonical = get_gsx_title_by_external_id(media_type, "imdb", imdb_id)
+        if canonical:
+            existing_urls = {
+                str(link.get("url") or "") for link in links
+                if isinstance(link, dict)
+            }
+            for entry in get_gsx_provider_links(canonical["title_id"]):
+                if entry.get("provider_url") in existing_urls:
+                    continue
+                token = create_gsx_identity_correction_token(
+                    canonical["title_id"], entry["provider"], entry["provider_url"]
+                )
+                provider_label = str(entry["provider"]).replace("_", " ").title()
+                links.append({
+                    "name": f"Zuordnung korrigieren ({provider_label})",
+                    "category": f"gsx-correction-{entry['provider']}",
+                    "url": f"{base_url.rstrip('/')}/correction/{token}",
+                })
         for entry in entries:
             if entry.get("availability_status") != "available":
                 continue
