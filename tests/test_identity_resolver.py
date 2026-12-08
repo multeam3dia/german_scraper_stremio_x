@@ -1839,6 +1839,48 @@ class IdentityResolverTests(unittest.TestCase):
 
 
 
+    def test_episode_titles_are_fetched_when_candidate_details_request_fails(self):
+        calls = []
+
+        def fake_get(path, params):
+            calls.append(path)
+            if path == "/search/tv":
+                return {"results": [
+                    {"id": 880, "name": "Zakuro Story", "original_name": "Zakuro Story"},
+                    {"id": 881, "name": "Zakuro Chronicles", "original_name": "Zakuro Chronicles"},
+                ]}
+            if path.endswith("/alternative_titles"):
+                return {"results": []}
+            if path in {"/tv/880", "/tv/881"}:
+                raise RuntimeError("details temporarily unavailable")
+            if path in {"/tv/880/season/1", "/tv/881/season/1"}:
+                return {"episodes": [
+                    {"episode_number": 1, "name": "The First Meeting"},
+                    {"episode_number": 2, "name": "The Strange Visitor"},
+                    {"episode_number": 3, "name": "A Hidden Secret"},
+                ]}
+            return {}
+
+        provider_structure = {
+            "complete": True, "season_count": 1, "episode_count": 13,
+            "seasons": [{"season_number": 1, "episode_count": 13, "episodes": [
+                {"episode_number": 1, "title": "The First Meeting"},
+                {"episode_number": 2, "title": "The Strange Visitor"},
+                {"episode_number": 3, "title": "A Hidden Secret"},
+            ]}],
+        }
+        find_tmdb_match(
+            {
+                "provider": "serienstream", "media_type": "series",
+                "provider_title": "Zakuro",
+                "metadata": {"provider_structure": provider_structure},
+            },
+            search_fn=fake_get,
+        )
+        self.assertIn("/tv/880/season/1", calls)
+        self.assertIn("/tv/881/season/1", calls)
+
+
     def test_episode_titles_alone_do_not_rescue_weak_title_match(self):
         def fake_get(path, params):
             if path == "/search/tv":
