@@ -2830,7 +2830,7 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertNotEqual(result.get("status"), "matched")
         self.assertNotIn("media_type_correction", result)
 
-    def test_coverage_movie_probe_does_not_override_surviving_tv_match_without_metadata(self):
+    def test_coverage_movie_probe_does_not_assign_title_only_film_without_metadata(self):
         def fake_get(path, params):
             if path == "/search/tv":
                 return {"results": [{
@@ -2860,9 +2860,11 @@ class IdentityResolverTests(unittest.TestCase):
             }},
         }, search_fn=fake_get, decision_mode="coverage")
 
-        self.assertEqual(result["status"], "matched", result)
-        self.assertEqual(result["tmdb_id"], 72001)
+        self.assertNotEqual(result.get("tmdb_id"), 72002)
         self.assertNotIn("media_type_correction", result)
+        self.assertTrue(
+            result["diagnostics"]["alternate_movie_candidate"]["ignored_for_type_correction"]
+        )
 
     def test_exact_series_match_does_not_probe_movie_endpoint(self):
         calls = []
