@@ -11,6 +11,7 @@ from unittest.mock import patch
 import catalog_db
 from identity_resolver import (
     find_tmdb_match, resolve_unresolved_titles, resolver_retry_due, _structure_comparison,
+    _coverage_decision,
     _genre_similarity, _search_query_variants, _best_provider_title_match,
     _episode_title_similarity, _metadata_signal_scores, _candidate_season_episode_titles,
     _independent_corroboration_values, _is_short_ambiguous_title, _company_similarity,
@@ -21,6 +22,42 @@ from catalog_identity import get_title_by_provider_url, get_title_by_external_id
 
 
 class IdentityResolverTests(unittest.TestCase):
+    def test_coverage_policy_assigns_all_three_confidence_bands(self):
+        high = _coverage_decision(
+            score=0.95, margin=0.09, title_score=1.0,
+            metadata_score=0.8, exact_or_near_year=True,
+        )
+        medium = _coverage_decision(
+            score=0.86, margin=0.05, title_score=0.9,
+            metadata_score=None, exact_or_near_year=True,
+        )
+        low = _coverage_decision(
+            score=0.75, margin=0.03, title_score=0.82,
+            metadata_score=None, exact_or_near_year=True,
+        )
+        self.assertEqual((high["confidence_band"], high["decision"], high["uncertain"]),
+                         ("high", "assign", False))
+        self.assertEqual((medium["confidence_band"], medium["decision"], medium["uncertain"]),
+                         ("medium", "assign", True))
+        self.assertEqual((low["confidence_band"], low["decision"], low["uncertain"]),
+                         ("low", "assign", True))
+
+    def test_coverage_policy_rejects_low_score_without_identity_evidence(self):
+        result = _coverage_decision(
+            score=0.78, margin=0.05, title_score=0.99,
+            metadata_score=None, exact_or_near_year=False,
+        )
+        self.assertEqual(result["confidence_band"], "low")
+        self.assertEqual(result["decision"], "review")
+        self.assertFalse(result["evidence"]["meaningful_evidence"])
+
+    def test_coverage_policy_requires_candidate_separation(self):
+        result = _coverage_decision(
+            score=0.96, margin=0.01, title_score=1.0,
+            metadata_score=0.9, exact_or_near_year=True,
+        )
+        self.assertEqual(result["decision"], "review")
+
     def test_localized_search_results_merge_titles_for_same_tmdb_identity(self):
         def fake_get(path, params):
             if path == "/search/tv":
