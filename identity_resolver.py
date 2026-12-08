@@ -1928,7 +1928,13 @@ def find_tmdb_match(
             # a confidence penalty later instead of an unconditional review-only cap.
             structure_review_candidate = (
                 title_score >= 0.70
-                and (exact_year or strong_metadata or suffix_supported or year_supported)
+                and (
+                    exact_year or strong_metadata or suffix_supported or year_supported
+                    # Coverage-first treats structure as ranking evidence, not
+                    # an automatic gate: a strong title match may proceed to
+                    # the confidence-band policy and receive the mismatch penalty.
+                    or (decision_mode == "coverage" and title_score >= 0.78)
+                )
             )
             if not structure_review_candidate:
                 continue
@@ -2033,6 +2039,7 @@ def find_tmdb_match(
             alternate = find_tmdb_match(
                 alternate_record, search_fn=search_fn, genre_map=None,
                 wikidata_lookup_fn=wikidata_lookup_fn,
+                decision_mode=decision_mode,
             )
             alternate_diagnostics = (
                 alternate.get("diagnostics")
