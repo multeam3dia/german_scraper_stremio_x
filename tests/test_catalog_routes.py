@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import catalog_db
 import app
-from catalog_identity import create_title, link_provider_title
+from catalog_identity import add_external_id, create_title, link_provider_title
 
 
 class CatalogRouteTests(unittest.TestCase):
@@ -320,6 +320,32 @@ class CatalogRouteTests(unittest.TestCase):
         self.assertIn("genre", extra_names)
         self.assertEqual(show_catalog["genres"], ["Action"])
 
+
+    def test_imdb_meta_correction_links_include_gsx_provider_sources(self):
+        title_id = create_title("series", "A Condition Called Love")
+        add_external_id(
+            title_id, "imdb", "tt29899598",
+            source="manual_test", confidence=1.0, verified=True,
+        )
+        provider_url = "https://aniworld.to/anime/stream/a-condition-called-love"
+        link_provider_title(
+            title_id, "aniworld", provider_url,
+            provider_title="A Condition Called Love",
+        )
+
+        response = app._attach_identity_correction_links(
+            {"meta": {"id": "tt29899598", "type": "series", "name": "A Condition Called Love"}},
+            "series", "tt29899598", "https://addon.example",
+        )
+
+        links = response["meta"].get("links", [])
+        self.assertEqual(len(links), 1)
+        self.assertEqual(links[0]["name"], "Zuordnung korrigieren (Aniworld)")
+        self.assertIn("/correction/", links[0]["url"])
+        token = links[0]["url"].rsplit("/", 1)[-1]
+        request = app.get_gsx_identity_correction_request(token)
+        self.assertEqual(request["title_id"], title_id)
+        self.assertEqual(request["provider_url"], provider_url)
 
     def test_identity_correction_link_and_submission_reassign_provider_entry(self):
         catalog_db.record_discovery(
