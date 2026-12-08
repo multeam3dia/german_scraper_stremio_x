@@ -1788,9 +1788,14 @@ def find_tmdb_match(
                     )
                     for season in provider_seasons
                 )
-                if has_episode_names and details and not _structure_comparison(
-                    provider_structure, details
-                ).get("mismatch"):
+                # Episode titles are independent evidence. A failed TMDB
+                # details request must not suppress the season-page lookup;
+                # only a confirmed aggregate structure mismatch makes that
+                # extra request unnecessary.
+                confirmed_structure_mismatch = bool(
+                    details and _structure_comparison(provider_structure, details).get("mismatch")
+                )
+                if has_episode_names and not confirmed_structure_mismatch:
                     season_titles = _candidate_season_episode_titles(
                         item, provider_structure, search_fn
                     )
