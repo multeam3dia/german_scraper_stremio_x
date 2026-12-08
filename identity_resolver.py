@@ -2090,7 +2090,7 @@ def find_tmdb_match(
                     isinstance(value, (int, float)) and value >= 0.85
                     for value in signal_scores
                 )
-                safe_movie_correction = (
+                legacy_movie_correction = (
                     provider == "aniworld"
                     and alternate.get("status") in {"matched", "identified"}
                     and provider_year is not None
@@ -2100,6 +2100,29 @@ def find_tmdb_match(
                     and float(alternate.get("margin") or 0) >= MIN_MARGIN
                     and strong_signal_count >= 2
                 )
+                coverage_evidence = (
+                    alternate.get("decision_evidence")
+                    if isinstance(alternate.get("decision_evidence"), dict) else {}
+                )
+                coverage_structure_allows_movie = (
+                    not isinstance(provider_structure, dict)
+                    or provider_structure.get("episode_count") in (None, 1)
+                )
+                coverage_movie_correction = (
+                    decision_mode == "coverage"
+                    and provider == "aniworld"
+                    and alternate.get("status") in {"matched", "identified"}
+                    and alternate.get("coverage_decision") == "assign"
+                    and alternate.get("confidence_band") in {"high", "medium", "low"}
+                    and float(alternate.get("title_score") or 0) >= 0.78
+                    and bool(coverage_evidence.get("meaningful_evidence"))
+                    and (
+                        bool(coverage_evidence.get("exact_or_near_year"))
+                        or bool(coverage_evidence.get("independent_metadata"))
+                    )
+                    and coverage_structure_allows_movie
+                )
+                safe_movie_correction = legacy_movie_correction or coverage_movie_correction
                 if safe_movie_correction:
                     correction = {
                         "from": "series",
