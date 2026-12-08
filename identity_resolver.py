@@ -1375,8 +1375,11 @@ def find_tmdb_match(
     search_fn: Callable[..., dict[str, Any]] = _tmdb_get,
     genre_map: dict[int, str] | None = None,
     wikidata_lookup_fn: Callable[[str], dict[str, Any]] | None = None,
+    decision_mode: str = "legacy",
 ) -> dict[str, Any]:
-    """Return a conservative TMDB candidate; does not write to the catalog."""
+    """Return a TMDB candidate under the selected decision policy; does not write."""
+    if decision_mode not in {"legacy", "coverage"}:
+        return {"status": "invalid", "reason": f"Unsupported decision mode: {decision_mode}"}
     media_type = record.get("media_type")
     if media_type not in {"movie", "series"}:
         return {"status": "invalid", "reason": "Unsupported media type"}
@@ -2282,12 +2285,62 @@ def find_tmdb_match(
                 "diagnostics": diagnostics,
                 **candidate,
             }
-    if best_score < MIN_CONFIDENCE:
-        return {"status": "ambiguous", "reason": "Best candidate is below confidence threshold",
-                "diagnostics": diagnostics, **candidate}
-    if margin < MIN_MARGIN:
-        return {"status": "ambiguous", "reason": "Multiple candidates have similar scores",
-                "diagnostics": diagnostics, **candidate}
+    # Coverage-first is deliberately opt-in. Keep the legacy thresholds as
+    # the default while exposing three auditable confidence bands. The low band
+    # requires corroboration beyond title similarity and every band still obeys
+    # short-title and provider-structure collision safeguards above.
+    if decision_mode == "coverage":
+        exact_or_near_year = (
+            provider_year is not None and candidate_year is not None
+            and abs(provider_year - candidate_year) <= 2
+        )
+        independent_metadata = (
+            best_metadata_score is not None and best_metadata_score >= 0.45
+        )
+        meaningful_evidence = (
+            independent_metadata
+            or (exact_or_near_year and title_score >= 0.78)
+        )
+        if best_score >= 0.94 and margin >= 0.08:
+            confidence_band = "high"
+            decision = "assign"
+        elif best_score >= 0.82 and margin >= 0.04 and (
+            title_score >= 0.78 or independent_metadata
+        ):
+            confidence_band = "medium"
+            decision = "assign"
+        elif best_score >= 0.72 and margin >= 0.02 and meaningful_evidence:
+            confidence_band = "low"
+            decision = "assign"
+        else:
+            confidence_band = "low" if best_score < 0.82 else "medium"
+            decision = "review"
+        candidate["confidence_band"] = confidence_band
+        candidate["decision_mode"] = decision_mode
+        candidate["coverage_decision"] = decision
+        candidate["uncertain"] = confidence_band != "high"
+        candidate["decision_evidence"] = {
+            "independent_metadata": independent_metadata,
+            "exact_or_near_year": exact_or_near_year,
+            "meaningful_evidence": meaningful_evidence,
+        }
+        if decision == "review":
+            reason = (
+                "Coverage policy: insufficient identity evidence or candidate margin"
+            )
+            return {"status": "ambiguous", "reason": reason,
+                    "diagnostics": diagnostics, **candidate}
+    else:
+        candidate["confidence_band"] = "high" if best_score >= MIN_CONFIDENCE and margin >= MIN_MARGIN else "low"
+        candidate["decision_mode"] = decision_mode
+        candidate["coverage_decision"] = "assign" if best_score >= MIN_CONFIDENCE and margin >= MIN_MARGIN else "review"
+        candidate["uncertain"] = False
+        if best_score < MIN_CONFIDENCE:
+            return {"status": "ambiguous", "reason": "Best candidate is below confidence threshold",
+                    "diagnostics": diagnostics, **candidate}
+        if margin < MIN_MARGIN:
+            return {"status": "ambiguous", "reason": "Multiple candidates have similar scores",
+                    "diagnostics": diagnostics, **candidate}
     if type(best.get("id")) is not int or best["id"] <= 0:
         return {"status": "ambiguous", "reason": "TMDB candidate has no numeric ID",
                 "diagnostics": diagnostics, **candidate}
@@ -2359,8 +2412,9 @@ def resolve_unresolved_titles(
     apply: bool = False,
     force_retry: bool = False,
     search_fn: Callable[..., dict[str, Any]] = _tmdb_get,
+    decision_mode: str = "legacy",
 ) -> dict[str, Any]:
-    """Evaluate queued titles and optionally persist only high-confidence matches."""
+    """Evaluate queued titles under a selectable policy and optionally persist matches."""
     init_db()
     # Purge stale cache rows once per resolver run; the index keeps this bounded.
     TMDB_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
@@ -2383,6 +2437,10 @@ def resolve_unresolved_titles(
         "retry_due_count": len(due_records),
         "selected_pool_count": len(selected_pool),
         "force_retry": bool(force_retry),
+        "decision_mode": decision_mode,
+        "confidence_bands": {"high": 0, "medium": 0, "low": 0},
+        "coverage_assigned": 0,
+        "coverage_uncertain_assigned": 0,
         "candidate_window_exhausted": len(candidates) >= 5000,
         "selection_shortfall": max(0, max(1, int(limit)) - len(records)),
         "selection_limited_by_retry_cooldown": (
@@ -2473,7 +2531,10 @@ def resolve_unresolved_titles(
                 except Exception:
                     genre_maps[media_type] = {}
             genre_map = genre_maps[media_type]
-        result = find_tmdb_match(record, search_fn=cached_search, genre_map=genre_map)
+        result = find_tmdb_match(
+            record, search_fn=cached_search, genre_map=genre_map,
+            decision_mode=decision_mode,
+        )
         provider_structure = metadata.get("provider_structure")
         has_structure = (
             isinstance(provider_structure, dict)
@@ -2501,7 +2562,10 @@ def resolve_unresolved_titles(
             enriched_metadata = enriched.get("metadata") if isinstance(enriched.get("metadata"), dict) else {}
             if (enriched_metadata.get("provider_structure") or enriched_metadata.get("alternative_titles") or enriched.get("description")):
                 record = enriched
-                result = find_tmdb_match(record, search_fn=cached_search, genre_map=genre_map)
+                result = find_tmdb_match(
+                    record, search_fn=cached_search, genre_map=genre_map,
+                    decision_mode=decision_mode,
+                )
         correction = result.get("media_type_correction")
         if isinstance(correction, dict) and correction.get("to") in {"movie", "series"}:
             record = dict(record)
@@ -2689,6 +2753,10 @@ def main() -> None:
     parser.add_argument("--provider", choices=("aniworld", "serienstream"))
     parser.add_argument("--limit", type=int, default=500)
     parser.add_argument(
+        "--decision-mode", choices=("legacy", "coverage"), default="legacy",
+        help="Use legacy conservative thresholds or opt-in three-band coverage policy",
+    )
+    parser.add_argument(
         "--force-retry", action="store_true",
         help="Ignore retry cooldown and re-evaluate unresolved titles",
     )
@@ -2699,7 +2767,7 @@ def main() -> None:
     args = parser.parse_args()
     summary = resolve_unresolved_titles(
         provider=args.provider, limit=args.limit, apply=args.apply,
-        force_retry=args.force_retry,
+        force_retry=args.force_retry, decision_mode=args.decision_mode,
     )
     rendered = json.dumps(summary, ensure_ascii=False, indent=2)
     report_path = "/app/data/identity-resolver-report.json"
