@@ -2858,7 +2858,7 @@ class IdentityResolverTests(unittest.TestCase):
         }, search_fn=fake_get, decision_mode="coverage")
 
         self.assertEqual(result["status"], "matched", result)
-        self.assertEqual(result["media_type"], "series")
+        self.assertEqual(result["tmdb_id"], 72001)
         self.assertNotIn("media_type_correction", result)
 
     def test_exact_series_match_does_not_probe_movie_endpoint(self):
