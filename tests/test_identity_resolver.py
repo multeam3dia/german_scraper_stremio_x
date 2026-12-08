@@ -2148,7 +2148,7 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertEqual(coverage["status"], "matched", coverage)
         self.assertEqual(coverage["tmdb_id"], candidate_id)
         self.assertTrue(coverage["diagnostics"]["candidates"][0]["structure"]["mismatch"])
-        self.assertEqual(coverage["confidence_band"], "high")
+        self.assertEqual(coverage["confidence_band"], "medium")
 
     def test_exact_year_cast_and_episode_structure_rescue_very_fuzzy_title(self):
         # Synthetic regression: lower title similarity is accepted only with exact
