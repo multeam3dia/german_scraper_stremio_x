@@ -1369,6 +1369,38 @@ def _wikidata_imdb_id(
     return None
 
 
+def _coverage_decision(
+    *, score: float, margin: float, title_score: float,
+    metadata_score: float | None, exact_or_near_year: bool,
+) -> dict[str, Any]:
+    """Classify a candidate for opt-in coverage-first assignment."""
+    independent_metadata = metadata_score is not None and metadata_score >= 0.45
+    meaningful_evidence = independent_metadata or (
+        exact_or_near_year and title_score >= 0.78
+    )
+    if score >= 0.94 and margin >= 0.08:
+        band, decision = "high", "assign"
+    elif score >= 0.82 and margin >= 0.04 and (
+        title_score >= 0.78 or independent_metadata
+    ):
+        band, decision = "medium", "assign"
+    elif score >= 0.72 and margin >= 0.02 and meaningful_evidence:
+        band, decision = "low", "assign"
+    else:
+        band = "low" if score < 0.82 else "medium"
+        decision = "review"
+    return {
+        "confidence_band": band,
+        "decision": decision,
+        "uncertain": band != "high",
+        "evidence": {
+            "independent_metadata": independent_metadata,
+            "exact_or_near_year": bool(exact_or_near_year),
+            "meaningful_evidence": meaningful_evidence,
+        },
+    }
+
+
 def find_tmdb_match(
     record: dict[str, Any],
     *,
@@ -2294,37 +2326,17 @@ def find_tmdb_match(
             provider_year is not None and candidate_year is not None
             and abs(provider_year - candidate_year) <= 2
         )
-        independent_metadata = (
-            best_metadata_score is not None and best_metadata_score >= 0.45
+        coverage = _coverage_decision(
+            score=best_score, margin=margin, title_score=title_score,
+            metadata_score=best_metadata_score,
+            exact_or_near_year=exact_or_near_year,
         )
-        meaningful_evidence = (
-            independent_metadata
-            or (exact_or_near_year and title_score >= 0.78)
-        )
-        if best_score >= 0.94 and margin >= 0.08:
-            confidence_band = "high"
-            decision = "assign"
-        elif best_score >= 0.82 and margin >= 0.04 and (
-            title_score >= 0.78 or independent_metadata
-        ):
-            confidence_band = "medium"
-            decision = "assign"
-        elif best_score >= 0.72 and margin >= 0.02 and meaningful_evidence:
-            confidence_band = "low"
-            decision = "assign"
-        else:
-            confidence_band = "low" if best_score < 0.82 else "medium"
-            decision = "review"
-        candidate["confidence_band"] = confidence_band
+        candidate["confidence_band"] = coverage["confidence_band"]
         candidate["decision_mode"] = decision_mode
-        candidate["coverage_decision"] = decision
-        candidate["uncertain"] = confidence_band != "high"
-        candidate["decision_evidence"] = {
-            "independent_metadata": independent_metadata,
-            "exact_or_near_year": exact_or_near_year,
-            "meaningful_evidence": meaningful_evidence,
-        }
-        if decision == "review":
+        candidate["coverage_decision"] = coverage["decision"]
+        candidate["uncertain"] = coverage["uncertain"]
+        candidate["decision_evidence"] = coverage["evidence"]
+        if coverage["decision"] == "review":
             reason = (
                 "Coverage policy: insufficient identity evidence or candidate margin"
             )
