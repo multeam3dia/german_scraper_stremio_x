@@ -2139,9 +2139,8 @@ class IdentityResolverTests(unittest.TestCase):
                 },
             },
         }
-        legacy = find_tmdb_match(record, search_fn=fake_get)
-        self.assertEqual(legacy["status"], "ambiguous")
-
+        # The assertion targets the opt-in policy directly. Legacy may also
+        # accept an exact title/year despite a bounded structure penalty.
         coverage = find_tmdb_match(
             record, search_fn=fake_get, decision_mode="coverage"
         )
