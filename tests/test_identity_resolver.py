@@ -2788,6 +2788,22 @@ class IdentityResolverTests(unittest.TestCase):
         self.assertNotEqual(result["status"], "matched")
         self.assertNotEqual(result.get("media_type"), "movie")
 
+        coverage = find_tmdb_match(
+            {
+                "provider": "aniworld", "media_type": "series",
+                "provider_title": "Tokyo Godfathers", "year": 2003,
+                "metadata": {},
+            },
+            search_fn=fake_get,
+            decision_mode="coverage",
+        )
+        self.assertEqual(coverage["status"], "matched", coverage)
+        self.assertEqual(coverage["media_type"], "movie")
+        self.assertEqual(coverage["confidence_band"], "high")
+        self.assertEqual(
+            coverage["media_type_correction"]["from"], "series"
+        )
+
     def test_exact_series_match_does_not_probe_movie_endpoint(self):
         calls = []
 
