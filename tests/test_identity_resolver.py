@@ -2842,6 +2842,9 @@ class IdentityResolverTests(unittest.TestCase):
                     "id": 72002, "title": "One Episode Show",
                     "original_title": "One Episode Show", "release_date": "2021-01-01",
                 }]}
+            if path == "/tv/72001":
+                return {"number_of_seasons": 1, "number_of_episodes": 1,
+                        "seasons": [{"season_number": 1, "episode_count": 1}]}
             if path == "/tv/72001/external_ids":
                 return {"imdb_id": "tt12345679"}
             if path == "/movie/72002/external_ids":
