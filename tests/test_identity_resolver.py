@@ -54,6 +54,35 @@ class IdentityResolverTests(unittest.TestCase):
             "English Provider Title",
         )
 
+    def test_coverage_mode_reports_high_confidence_band(self):
+        def fake_get(path, params):
+            if path == "/search/tv":
+                return {"results": [{
+                    "id": 987, "name": "Exact Coverage Series",
+                    "original_name": "Exact Coverage Series",
+                    "first_air_date": "2020-01-01",
+                }]}
+            if path == "/tv/987/external_ids":
+                return {"imdb_id": "tt12345678"}
+            return {}
+
+        record = {
+            "provider": "aniworld", "media_type": "series",
+            "provider_title": "Exact Coverage Series", "year": 2020,
+        }
+        result = find_tmdb_match(record, search_fn=fake_get, decision_mode="coverage")
+        self.assertEqual(result["status"], "matched", result)
+        self.assertEqual(result["decision_mode"], "coverage")
+        self.assertEqual(result["confidence_band"], "high")
+        self.assertEqual(result["coverage_decision"], "assign")
+        self.assertFalse(result["uncertain"])
+
+    def test_unknown_decision_mode_is_rejected(self):
+        result = find_tmdb_match({
+            "media_type": "series", "provider_title": "Example",
+        }, decision_mode="unsafe")
+        self.assertEqual(result["status"], "invalid")
+
     def test_localized_movie_search_results_merge_title_fields(self):
         def fake_get(path, params):
             if path == "/search/movie":
