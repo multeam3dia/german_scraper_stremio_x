@@ -2131,7 +2131,7 @@ class IdentityResolverTests(unittest.TestCase):
 
         record = {
             "provider": "aniworld", "media_type": "series",
-            "provider_title": "Coverage Structure Fixture", "year": 2018,
+            "provider_title": "Coverage Structure Fixture Series", "year": 2018,
             "description": "A provider synopsis to trigger corroborating metadata lookup.",
             "metadata": {
                 "provider_structure": {
