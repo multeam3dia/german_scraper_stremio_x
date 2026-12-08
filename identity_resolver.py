@@ -2125,6 +2125,12 @@ def find_tmdb_match(
                         or bool(coverage_evidence.get("independent_metadata"))
                     )
                     and coverage_structure_allows_movie
+                    # If a TV identity already survived verification, a title/year-only
+                    # movie hit must not override it. Require independent movie metadata.
+                    and (
+                        not candidates
+                        or bool(coverage_evidence.get("independent_metadata"))
+                    )
                 )
                 safe_movie_correction = legacy_movie_correction or coverage_movie_correction
                 if safe_movie_correction:
