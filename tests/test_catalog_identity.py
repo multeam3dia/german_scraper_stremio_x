@@ -11,6 +11,7 @@ from catalog_identity import (
     get_title_by_external_id,
     get_title_by_provider_url,
     link_provider_title,
+    set_provider_season_mapping,
     init_identity_schema,
 )
 
@@ -166,6 +167,33 @@ class CatalogIdentityTests(unittest.TestCase):
                 ("aniworld", url),
             ).fetchone()
         self.assertEqual(row, (title_id, "Updated", "missing"))
+
+
+    def test_provider_season_mapping_is_persisted_per_provider_page(self):
+        title_id = create_title("series", "Beyblade Burst")
+        url = "https://aniworld.to/anime/stream/beyblade-burst-rise"
+        link_provider_title(
+            title_id, "aniworld", url, provider_title="Beyblade Burst Rise"
+        )
+        set_provider_season_mapping("aniworld", url, {1: 4})
+        links = get_provider_links(title_id)
+        self.assertEqual(len(links), 1)
+        self.assertEqual(links[0]["season_mapping"], {"1": 4})
+
+    def test_provider_season_mapping_requires_one_to_one_positive_integer_mapping(self):
+        title_id = create_title("series", "Invalid Mapping")
+        url = "https://aniworld.to/anime/stream/invalid-mapping"
+        link_provider_title(title_id, "aniworld", url)
+        for mapping in ({1: 0}, {1: 4, 2: 4}, {True: 4}, {"01": 4}):
+            with self.subTest(mapping=mapping):
+                with self.assertRaises(ValueError):
+                    set_provider_season_mapping("aniworld", url, mapping)
+
+    def test_provider_season_mapping_requires_existing_provider_link(self):
+        with self.assertRaises(IdentityConflictError):
+            set_provider_season_mapping(
+                "aniworld", "https://aniworld.to/anime/stream/missing", {1: 4}
+            )
 
     def test_media_type_must_match_gsx_id(self):
         with self.assertRaises(ValueError):
