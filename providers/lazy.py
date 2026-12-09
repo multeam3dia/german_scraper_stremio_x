@@ -298,6 +298,32 @@ def get_series_streams_for_episode(
         return []
 
 
+def _canonical_season_number(entry: dict[str, Any], provider_season: int) -> int:
+    mapping = entry.get("season_mapping")
+    if not isinstance(mapping, dict):
+        return provider_season
+    value = mapping.get(str(provider_season), mapping.get(provider_season))
+    try:
+        canonical = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return provider_season
+    return canonical if canonical > 0 else provider_season
+
+
+def _provider_season_number(entry: dict[str, Any], canonical_season: int) -> int:
+    mapping = entry.get("season_mapping")
+    if not isinstance(mapping, dict) or not mapping:
+        return canonical_season
+    matches = []
+    for provider_season, mapped_season in mapping.items():
+        try:
+            if int(mapped_season) == canonical_season:
+                matches.append(int(provider_season))
+        except (TypeError, ValueError, OverflowError):
+            continue
+    return matches[0] if len(matches) == 1 else canonical_season
+
+
 def get_gsx_series_meta(title_id: str) -> dict[str, Any]:
     """Build Stremio series metadata and episode IDs from canonical provider links."""
     from catalog_identity import get_provider_links, get_title
@@ -348,7 +374,11 @@ def get_gsx_series_meta(title_id: str) -> dict[str, Any]:
                 for episode_data in season_data.episodes:
                     if episode_data.is_movie or episode_data.episode_number < 1:
                         continue
-                    key = (int(season_data.season_number), int(episode_data.episode_number))
+                    provider_season_number = int(season_data.season_number)
+                    canonical_season_number = _canonical_season_number(
+                        entry, provider_season_number
+                    )
+                    key = (canonical_season_number, int(episode_data.episode_number))
                     video = videos.setdefault(key, {
                         "id": f"{title_id}:{key[0]}:{key[1]}",
                         "title": episode_data.title or episode_data.title_original or f"Episode {key[1]}",
@@ -392,10 +422,13 @@ def get_gsx_series_streams_for_episode(
                 url=provider_url,
             )
             seasons = provider.get_seasons(provider_title)
+            provider_season_number = _provider_season_number(
+                entry, int(season_number)
+            )
             matching = [
                 episode for season in seasons
                 if not season.is_movie_collection
-                and int(season.season_number) == int(season_number)
+                and int(season.season_number) == provider_season_number
                 for episode in season.episodes
                 if not episode.is_movie
                 and int(episode.episode_number) == int(episode_number)
