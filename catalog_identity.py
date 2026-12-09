@@ -90,6 +90,7 @@ def init_identity_schema() -> None:
                 provider_title TEXT,
                 availability_status TEXT NOT NULL DEFAULT 'available'
                     CHECK(availability_status IN ('available','missing','unknown')),
+                season_mapping_json TEXT NOT NULL DEFAULT '{}',
                 created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
                 updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
                 PRIMARY KEY(provider, provider_url),
@@ -112,6 +113,15 @@ def init_identity_schema() -> None:
                 ON gsx_identity_correction_tokens(created_at);
             """
         )
+        columns = {
+            str(row["name"])
+            for row in db.execute("PRAGMA table_info(canonical_provider_links)").fetchall()
+        }
+        if "season_mapping_json" not in columns:
+            db.execute(
+                "ALTER TABLE canonical_provider_links "
+                "ADD COLUMN season_mapping_json TEXT NOT NULL DEFAULT '{}'"
+            )
 
 
 def _validate_media_type(media_type: str) -> str:
@@ -311,6 +321,42 @@ def link_provider_title(
             raise IdentityConflictError("Provider URL is already linked to another title")
 
 
+def set_provider_season_mapping(
+    provider: str, provider_url: str, mapping: dict[int | str, int | str]
+) -> None:
+    """Persist provider-season -> canonical-season numbers for one provider page."""
+    provider = str(provider or "").strip().lower()
+    provider_url = str(provider_url or "").strip()
+    if not provider or not provider_url or not isinstance(mapping, dict):
+        raise ValueError("provider, provider_url and mapping are required")
+    normalized: dict[str, int] = {}
+    for raw_provider_season, raw_canonical_season in mapping.items():
+        if isinstance(raw_provider_season, bool) or isinstance(raw_canonical_season, bool):
+            raise ValueError("season numbers must be positive integers")
+        try:
+            provider_season = int(raw_provider_season)
+            canonical_season = int(raw_canonical_season)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("season numbers must be positive integers") from None
+        if provider_season < 1 or canonical_season < 1:
+            raise ValueError("season numbers must be positive integers")
+        if str(provider_season) != str(raw_provider_season) or str(canonical_season) != str(raw_canonical_season):
+            raise ValueError("season numbers must be canonical positive integers")
+        normalized[str(provider_season)] = canonical_season
+    if len(set(normalized.values())) != len(normalized):
+        raise ValueError("canonical season mapping must be one-to-one")
+    init_identity_schema()
+    with _connect() as db:
+        cursor = db.execute(
+            """UPDATE canonical_provider_links SET season_mapping_json=?,
+                   updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               WHERE provider=? AND provider_url=?""",
+            (json.dumps(normalized, sort_keys=True), provider, provider_url),
+        )
+        if cursor.rowcount != 1:
+            raise IdentityConflictError("Provider URL is not linked to a canonical title")
+
+
 def get_title_by_provider_url(provider: str, provider_url: str) -> dict[str, Any] | None:
     provider = str(provider or "").strip().lower()
     provider_url = str(provider_url or "").strip()
@@ -332,13 +378,23 @@ def get_provider_links(title_id: str) -> list[dict[str, Any]]:
     init_identity_schema()
     with _connect() as db:
         rows = db.execute(
-            """SELECT provider,provider_url,provider_title,availability_status
+            """SELECT provider,provider_url,provider_title,availability_status,
+                      season_mapping_json
                FROM canonical_provider_links
                WHERE title_id=? AND availability_status='available'
                ORDER BY provider""",
             (title_id,),
         ).fetchall()
-    return [dict(row) for row in rows]
+    result = []
+    for row in rows:
+        item = dict(row)
+        try:
+            mapping = json.loads(item.pop("season_mapping_json") or "{}")
+        except (TypeError, json.JSONDecodeError):
+            mapping = {}
+        item["season_mapping"] = mapping if isinstance(mapping, dict) else {}
+        result.append(item)
+    return result
 
 
 def get_unmatched_catalog_media_types() -> list[str]:
