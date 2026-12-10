@@ -2763,6 +2763,70 @@ def resolve_unresolved_titles(
         collision_groups.setdefault(key, []).append((record, result))
 
     for (media_type, provider, tmdb_id), group in collision_groups.items():
+        # Legacy queue rows often lack provider season structure. Refresh only
+        # pages in an actual same-provider collision group, not every series
+        # candidate, then infer maps from the newly fetched detail pages.
+        if len({
+            str(record.get("provider_url") or "").strip()
+            for record, _ in group
+            if str(record.get("provider_url") or "").strip()
+        }) > 1:
+            tmdb_details = None
+            try:
+                tmdb_details = cached_search(
+                    f"/tv/{int(tmdb_id)}", {"language": "de-DE"}
+                )
+            except Exception as exc:
+                logger.debug(
+                    "TMDB season details unavailable for collision %s: %s",
+                    tmdb_id, type(exc).__name__,
+                )
+            for index, (record, result) in enumerate(group):
+                current_structure = (record.get("metadata") or {}).get(
+                    "provider_structure"
+                )
+                if (
+                    result.get("season_mapping")
+                    or (
+                        isinstance(current_structure, dict)
+                        and current_structure.get("complete")
+                    )
+                ):
+                    continue
+                refreshed = _refresh_provider_evidence(record)
+                refreshed_metadata = (
+                    refreshed.get("metadata")
+                    if isinstance(refreshed.get("metadata"), dict) else {}
+                )
+                refreshed_structure = refreshed_metadata.get("provider_structure")
+                if not (
+                    isinstance(refreshed_structure, dict)
+                    and refreshed_structure.get("complete")
+                ):
+                    continue
+                record = refreshed
+                if isinstance(tmdb_details, dict):
+                    mapping = _infer_provider_season_mapping(
+                        str(record.get("provider_title") or ""),
+                        refreshed_structure,
+                        tmdb_details,
+                    )
+                    if mapping:
+                        result["season_mapping"] = {
+                            str(key): value for key, value in mapping.items()
+                        }
+                group[index] = (record, result)
+            # Keep the refreshed records in the main evaluated list so apply
+            # persists the same provider evidence used by collision preflight.
+            refreshed_by_url = {
+                str(record.get("provider_url") or "").strip(): record
+                for record, _ in group
+            }
+            evaluated = [
+                (refreshed_by_url.get(str(record.get("provider_url") or "").strip(), record), result)
+                for record, result in evaluated
+            ]
+
         distinct_titles = {
             _normalize(record.get("provider_title"))
             for record, _ in group
