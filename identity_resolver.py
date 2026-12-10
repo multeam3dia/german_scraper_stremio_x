@@ -45,6 +45,7 @@ from catalog_identity import (
     get_title_by_external_id,
     get_title_by_provider_url,
     link_provider_title,
+    set_provider_season_mapping,
 )
 
 logger = logging.getLogger(__name__)
@@ -1279,6 +1280,84 @@ def _structure_comparison(
         "season_detail_mismatch": season_detail_mismatch,
     }
 
+
+
+def _infer_provider_season_mapping(
+    provider_title: str,
+    provider_structure: dict[str, Any] | None,
+    tmdb_details: dict[str, Any] | None,
+) -> dict[str, int]:
+    """Infer local -> canonical season numbers only from a clear season-name match.
+
+    This deliberately does not infer a mapping from season counts or numbering
+    alone: those signals cannot distinguish separate franchise installments.
+    """
+    if not isinstance(provider_structure, dict) or not provider_structure.get("complete"):
+        return {}
+    if not isinstance(tmdb_details, dict):
+        return {}
+    provider_seasons = provider_structure.get("seasons")
+    tmdb_seasons = tmdb_details.get("seasons")
+    if not isinstance(provider_seasons, list) or not isinstance(tmdb_seasons, list):
+        return {}
+
+    targets = []
+    for season in tmdb_seasons:
+        if not isinstance(season, dict):
+            continue
+        number = season.get("season_number")
+        name = season.get("name")
+        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            continue
+        normalized = _normalize(name)
+        if normalized:
+            targets.append((number, normalized, season.get("episode_count")))
+
+    mapping: dict[int, int] = {}
+    used_targets: set[int] = set()
+    for season in provider_seasons:
+        if not isinstance(season, dict):
+            continue
+        local_number = season.get("season_number")
+        if isinstance(local_number, bool) or not isinstance(local_number, int) or local_number < 1:
+            continue
+        # A season-specific provider label takes precedence; otherwise a
+        # single-season page's title can identify its corresponding TMDB season.
+        label = season.get("name") or season.get("title")
+        if not isinstance(label, str) or not label.strip():
+            if len(provider_seasons) != 1:
+                continue
+            label = provider_title
+        normalized_label = _normalize(label)
+        if not normalized_label:
+            continue
+
+        scored = []
+        for number, normalized_name, tmdb_count in targets:
+            score = 1.0 if normalized_label == normalized_name else _similarity_ratio(
+                normalized_label, normalized_name
+            )
+            raw_count = season.get("episode_count")
+            if (isinstance(raw_count, int) and not isinstance(raw_count, bool)
+                    and isinstance(tmdb_count, int) and not isinstance(tmdb_count, bool)
+                    and raw_count > 0 and tmdb_count > 0):
+                delta = abs(raw_count - tmdb_count)
+                if delta > max(3, int(max(raw_count, tmdb_count) * 0.35)):
+                    score -= 0.15
+            scored.append((score, number))
+        scored.sort(reverse=True)
+        if not scored:
+            continue
+        best_score, best_number = scored[0]
+        runner_up = scored[1][0] if len(scored) > 1 else 0.0
+        if best_score < 0.94 or best_score - runner_up < 0.10:
+            continue
+        if best_number in used_targets:
+            continue
+        if local_number != best_number:
+            mapping[local_number] = best_number
+            used_targets.add(best_number)
+    return mapping
 
 def _is_short_ambiguous_title(value: str) -> bool:
     normalized = _normalize(value)
@@ -2758,6 +2837,31 @@ def resolve_unresolved_titles(
                     title_id, record["provider"], record["provider_url"],
                     provider_title=record["provider_title"],
                 )
+                if media_type == "series":
+                    provider_structure = (record.get("metadata") or {}).get("provider_structure")
+                    if isinstance(provider_structure, dict) and provider_structure.get("complete"):
+                        try:
+                            tmdb_details = cached_search(
+                                f"/tv/{int(tmdb_id)}", {"language": "de-DE"}
+                            )
+                            season_mapping = _infer_provider_season_mapping(
+                                str(record.get("provider_title") or ""),
+                                provider_structure,
+                                tmdb_details,
+                            )
+                            if season_mapping:
+                                set_provider_season_mapping(
+                                    record["provider"], record["provider_url"],
+                                    season_mapping,
+                                )
+                                result["season_mapping"] = {
+                                    str(key): value for key, value in season_mapping.items()
+                                }
+                        except Exception as exc:
+                            logger.debug(
+                                "Could not infer season mapping for %s: %s",
+                                record.get("provider_url"), type(exc).__name__,
+                            )
             if status == "matched" and apply:
                 metadata = dict(record.get("metadata") or {})
                 metadata["identity_resolution"] = {
