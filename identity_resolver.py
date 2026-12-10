@@ -44,6 +44,7 @@ from catalog_identity import (
     create_title,
     get_title_by_external_id,
     get_title_by_provider_url,
+    get_provider_links,
     link_provider_title,
     set_provider_season_mapping,
 )
@@ -2759,11 +2760,19 @@ def resolve_unresolved_titles(
             for record, _ in group
             if str(record.get("provider_url") or "").strip()
         }
-        if len(distinct_titles) <= 1 or len(distinct_urls) <= 1:
+        canonical = get_title_by_external_id(media_type, "tmdb", tmdb_id)
+        existing_links = []
+        if canonical:
+            existing_links = [
+                link for link in get_provider_links(canonical["title_id"])
+                if str(link.get("provider") or "").lower() == provider
+                and str(link.get("provider_url") or "").strip() not in distinct_urls
+            ]
+        if len(distinct_urls) <= 1 and not existing_links:
             continue
         # Multiple pages may represent separate installments of one canonical
-        # series only when every page has a clear season map and their target
-        # season sets do not overlap. Otherwise retain the manual-review guard.
+        # series only when every page (including previously linked pages from
+        # earlier resolver runs) has a clear map to disjoint canonical seasons.
         mapped_seasons = []
         mappings_complete = True
         for record, result in group:
@@ -2780,6 +2789,21 @@ def resolve_unresolved_titles(
                 mappings_complete = False
                 break
             mapped_seasons.append(targets)
+        if mappings_complete:
+            for link in existing_links:
+                raw_mapping = link.get("season_mapping")
+                if not isinstance(raw_mapping, dict) or not raw_mapping:
+                    mappings_complete = False
+                    break
+                try:
+                    targets = {int(value) for value in raw_mapping.values()}
+                except (TypeError, ValueError, OverflowError):
+                    mappings_complete = False
+                    break
+                if not targets or len(targets) != len(raw_mapping):
+                    mappings_complete = False
+                    break
+                mapped_seasons.append(targets)
         disjoint_mappings = (
             mappings_complete
             and all(
