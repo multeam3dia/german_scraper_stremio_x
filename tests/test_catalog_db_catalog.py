@@ -56,6 +56,22 @@ class CatalogDatabaseTests(unittest.TestCase):
         self.assertEqual(len(page), 1)
         self.assertIn(page[0]["title"], {"Action Show", "Comedy Show"})
 
+    def test_additional_provider_page_does_not_replace_legacy_primary_url(self):
+        imdb_id = "tt7654321"
+        primary_url = "https://aniworld.to/anime/stream/series-main"
+        additional_url = "https://aniworld.to/anime/stream/series-season-two"
+        catalog_db.record_discovery(
+            "series", imdb_id, "aniworld", "Series",
+            provider_title="Series", provider_url=primary_url,
+        )
+        catalog_db.record_discovery(
+            "series", imdb_id, "aniworld", "Series Season Two",
+            provider_title="Series Season Two", provider_url=additional_url,
+        )
+        entries = catalog_db.get_available_provider_entries("series", imdb_id)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["provider_url"], primary_url)
+
     def test_catalog_search_does_not_match_unrelated_metadata_text(self):
         catalog_db.record_discovery(
             "series", "tt3456789", "aniworld", "Naruto Shippuden",
