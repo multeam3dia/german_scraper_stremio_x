@@ -454,7 +454,7 @@ def record_discovery(
             ) VALUES (?, ?, ?, ?, ?, 'available', ?, ?, ?, 0, NULL)
             ON CONFLICT(media_type, imdb_id, provider) DO UPDATE SET
                 provider_title=COALESCE(excluded.provider_title, provider_entries.provider_title),
-                provider_url=COALESCE(excluded.provider_url, provider_entries.provider_url),
+                provider_url=COALESCE(provider_entries.provider_url, excluded.provider_url),
                 availability_status='available',
                 last_seen_at=excluded.last_seen_at,
                 last_checked_at=excluded.last_checked_at,
