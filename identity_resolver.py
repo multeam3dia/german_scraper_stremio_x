@@ -2709,6 +2709,26 @@ def resolve_unresolved_titles(
             corrected_metadata = dict(record.get("metadata") or {})
             corrected_metadata["media_type_correction"] = correction
             record["metadata"] = corrected_metadata
+        # Precompute a proposed season map during dry-run as well as apply;
+        # collision preflight may only merge pages with disjoint mapped seasons.
+        if result.get("status") in {"matched", "identified"} and record.get("media_type") == "series":
+            structure = (record.get("metadata") or {}).get("provider_structure")
+            tmdb_id = result.get("tmdb_id")
+            if isinstance(structure, dict) and structure.get("complete") and tmdb_id:
+                try:
+                    details = cached_search(f"/tv/{int(tmdb_id)}", {"language": "de-DE"})
+                    mapping = _infer_provider_season_mapping(
+                        str(record.get("provider_title") or ""), structure, details
+                    )
+                    if mapping:
+                        result["season_mapping"] = {
+                            str(key): value for key, value in mapping.items()
+                        }
+                except Exception as exc:
+                    logger.debug(
+                        "Season-map preflight failed for %s: %s",
+                        record.get("provider_url"), type(exc).__name__,
+                    )
         evaluated.append((record, result))
 
     # A TMDB series/movie identity can be shared by several provider pages.
@@ -2740,6 +2760,37 @@ def resolve_unresolved_titles(
             if str(record.get("provider_url") or "").strip()
         }
         if len(distinct_titles) <= 1 or len(distinct_urls) <= 1:
+            continue
+        # Multiple pages may represent separate installments of one canonical
+        # series only when every page has a clear season map and their target
+        # season sets do not overlap. Otherwise retain the manual-review guard.
+        mapped_seasons = []
+        mappings_complete = True
+        for record, result in group:
+            raw_mapping = result.get("season_mapping")
+            if not isinstance(raw_mapping, dict) or not raw_mapping:
+                mappings_complete = False
+                break
+            try:
+                targets = {int(value) for value in raw_mapping.values()}
+            except (TypeError, ValueError, OverflowError):
+                mappings_complete = False
+                break
+            if not targets or len(targets) != len(raw_mapping):
+                mappings_complete = False
+                break
+            mapped_seasons.append(targets)
+        disjoint_mappings = (
+            mappings_complete
+            and all(
+                not (mapped_seasons[i] & mapped_seasons[j])
+                for i in range(len(mapped_seasons))
+                for j in range(i + 1, len(mapped_seasons))
+            )
+        )
+        if disjoint_mappings:
+            for _, result in group:
+                result["provider_page_group"] = "distinct_mapped_seasons"
             continue
         collision = {
             "media_type": media_type,
@@ -2844,7 +2895,10 @@ def resolve_unresolved_titles(
                             tmdb_details = cached_search(
                                 f"/tv/{int(tmdb_id)}", {"language": "de-DE"}
                             )
-                            season_mapping = _infer_provider_season_mapping(
+                            season_mapping = {
+                                int(key): int(value)
+                                for key, value in (result.get("season_mapping") or {}).items()
+                            } or _infer_provider_season_mapping(
                                 str(record.get("provider_title") or ""),
                                 provider_structure,
                                 tmdb_details,
