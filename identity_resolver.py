@@ -1316,12 +1316,18 @@ def _infer_provider_season_mapping(
 
     mapping: dict[int, int] = {}
     used_targets: set[int] = set()
+    seen_local_numbers: set[int] = set()
+    duplicate_local_numbers: set[int] = set()
     for season in provider_seasons:
         if not isinstance(season, dict):
             continue
         local_number = season.get("season_number")
         if isinstance(local_number, bool) or not isinstance(local_number, int) or local_number < 1:
             continue
+        if local_number in seen_local_numbers:
+            duplicate_local_numbers.add(local_number)
+            continue
+        seen_local_numbers.add(local_number)
         # A season-specific provider label takes precedence; otherwise a
         # single-season page's title can identify its corresponding TMDB season.
         label = season.get("name") or season.get("title")
@@ -1355,9 +1361,16 @@ def _infer_provider_season_mapping(
             continue
         if best_number in used_targets:
             continue
+        # Reserve identity mappings too. Otherwise a second local season
+        # could incorrectly claim the same canonical season.
+        used_targets.add(best_number)
         if local_number != best_number:
             mapping[local_number] = best_number
-            used_targets.add(best_number)
+
+    # Duplicate local season numbers make the provider structure ambiguous;
+    # never persist a partial mapping that could hide the collision.
+    if duplicate_local_numbers:
+        return {}
     return mapping
 
 def _is_short_ambiguous_title(value: str) -> bool:
