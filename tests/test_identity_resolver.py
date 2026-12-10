@@ -14,6 +14,7 @@ from identity_resolver import (
     _coverage_decision,
     _genre_similarity, _search_query_variants, _best_provider_title_match,
     _episode_title_similarity, _metadata_signal_scores, _candidate_season_episode_titles,
+    _infer_provider_season_mapping,
     _independent_corroboration_values, _is_short_ambiguous_title, _company_similarity,
     _normalize, _best_title_match, _alternative_title_values, _coerce_year, _names_from_people,
     _person_similarity, _year_within_rescue_tolerance, _structure_and_metadata_rescue,
@@ -22,6 +23,46 @@ from catalog_identity import get_title_by_provider_url, get_title_by_external_id
 
 
 class IdentityResolverTests(unittest.TestCase):
+    def test_infers_local_season_one_to_matching_tmdb_season(self):
+        mapping = _infer_provider_season_mapping(
+            "Beyblade Burst Rise",
+            {
+                "complete": True,
+                "seasons": [{"season_number": 1, "episode_count": 12}],
+            },
+            {
+                "seasons": [
+                    {"season_number": 1, "name": "Beyblade Burst", "episode_count": 51},
+                    {"season_number": 4, "name": "Beyblade Burst Rise", "episode_count": 12},
+                ],
+            },
+        )
+        self.assertEqual(mapping, {1: 4})
+
+    def test_does_not_infer_when_season_names_are_ambiguous(self):
+        mapping = _infer_provider_season_mapping(
+            "Beyblade Burst",
+            {
+                "complete": True,
+                "seasons": [{"season_number": 1, "episode_count": 12}],
+            },
+            {
+                "seasons": [
+                    {"season_number": 1, "name": "Beyblade Burst", "episode_count": 12},
+                    {"season_number": 2, "name": "Beyblade Burst Evolution", "episode_count": 12},
+                ],
+            },
+        )
+        self.assertEqual(mapping, {})
+
+    def test_does_not_infer_from_incomplete_structure(self):
+        mapping = _infer_provider_season_mapping(
+            "Beyblade Burst Rise",
+            {"complete": False, "seasons": [{"season_number": 1, "episode_count": 12}]},
+            {"seasons": [{"season_number": 4, "name": "Beyblade Burst Rise", "episode_count": 12}]},
+        )
+        self.assertEqual(mapping, {})
+
     def test_coverage_policy_assigns_all_three_confidence_bands(self):
         high = _coverage_decision(
             score=0.95, margin=0.09, title_score=1.0,
