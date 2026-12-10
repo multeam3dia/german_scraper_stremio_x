@@ -699,6 +699,15 @@ def get_meta(type: str, id: str):
     imdb_id = id.split(":", 1)[0]
     if type == "series":
         try:
+            # When a canonical GSX identity exists, its provider-link table may
+            # contain several same-provider franchise pages. Prefer that merged
+            # episode list over the legacy one-URL-per-provider structure.
+            canonical = get_gsx_title_by_external_id("series", "imdb", imdb_id)
+            if canonical and get_gsx_provider_links(canonical["title_id"]):
+                response = get_gsx_series_meta(canonical["title_id"])
+                return _attach_gsx_identity_correction_links(
+                    response, canonical["title_id"], base_url
+                )
             response = get_series_meta(imdb_id)
             response = _ensure_mdblist_metadata_on_demand(response, "series", imdb_id)
             response = _merge_cached_mdblist_metadata(response, "series", imdb_id)
