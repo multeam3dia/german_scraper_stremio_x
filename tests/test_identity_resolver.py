@@ -39,6 +39,44 @@ class IdentityResolverTests(unittest.TestCase):
         )
         self.assertEqual(mapping, {1: 4})
 
+    def test_identity_mapping_reserves_canonical_season_against_duplicate_claims(self):
+        mapping = _infer_provider_season_mapping(
+            "Example",
+            {
+                "complete": True,
+                "seasons": [
+                    {"season_number": 1, "name": "Example", "episode_count": 12},
+                    {"season_number": 2, "name": "Example", "episode_count": 12},
+                ],
+            },
+            {
+                "seasons": [
+                    {"season_number": 1, "name": "Example", "episode_count": 12},
+                    {"season_number": 4, "name": "Other", "episode_count": 12},
+                ],
+            },
+        )
+        self.assertEqual(mapping, {})
+
+    def test_duplicate_provider_season_numbers_disable_mapping(self):
+        mapping = _infer_provider_season_mapping(
+            "Example",
+            {
+                "complete": True,
+                "seasons": [
+                    {"season_number": 1, "name": "Example Part A", "episode_count": 12},
+                    {"season_number": 1, "name": "Example Part B", "episode_count": 12},
+                ],
+            },
+            {
+                "seasons": [
+                    {"season_number": 1, "name": "Example Part A", "episode_count": 12},
+                    {"season_number": 4, "name": "Example Part B", "episode_count": 12},
+                ],
+            },
+        )
+        self.assertEqual(mapping, {})
+
     def test_does_not_infer_when_season_names_are_ambiguous(self):
         mapping = _infer_provider_season_mapping(
             "Beyblade Burst",
