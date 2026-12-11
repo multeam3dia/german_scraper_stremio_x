@@ -1106,7 +1106,15 @@ class IdentityResolverTests(unittest.TestCase):
                 return {"imdb_id": "tt6348126"}
             return {}
 
-        summary = resolve_unresolved_titles(apply=True, search_fn=fake_get)
+        def fake_refresh(record):
+            refreshed = dict(record)
+            refreshed["_provider_refresh_diagnostics"] = {
+                "status": "structure_missing",
+            }
+            return refreshed
+
+        with patch("identity_resolver._refresh_provider_evidence", side_effect=fake_refresh):
+            summary = resolve_unresolved_titles(apply=True, search_fn=fake_get)
 
         self.assertEqual(summary["applied"], 0)
         self.assertEqual(summary["ambiguous"], 2)
@@ -1116,6 +1124,7 @@ class IdentityResolverTests(unittest.TestCase):
             self.assertEqual(item["status"], "ambiguous")
             self.assertIn("identity_collision", item)
             self.assertEqual(item["identity_collision"]["tmdb_id"], "67667")
+            self.assertEqual(item["provider_evidence_refresh"]["status"], "structure_missing")
 
     def test_partial_substring_title_is_not_accepted(self):
         def fake_get(path, params):
