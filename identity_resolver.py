@@ -2855,6 +2855,12 @@ def resolve_unresolved_titles(
                         result["season_mapping"] = {
                             str(key): value for key, value in mapping.items()
                         }
+                    refresh_diagnostic = result.get("provider_evidence_refresh")
+                    if isinstance(refresh_diagnostic, dict):
+                        refresh_diagnostic["season_mapping_status"] = (
+                            "inferred" if mapping else "no_confident_match"
+                        )
+                        refresh_diagnostic["mapped_season_count"] = len(mapping)
                 group[index] = (record, result)
             # Keep the refreshed records in the main evaluated list so apply
             # persists the same provider evidence used by collision preflight.
