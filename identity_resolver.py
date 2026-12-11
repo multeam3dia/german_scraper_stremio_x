@@ -2516,25 +2516,40 @@ def find_tmdb_match(
 
 
 def _refresh_provider_evidence(record: dict[str, Any]) -> dict[str, Any]:
-    """Fetch one provider detail page to enrich an uncertain legacy queue item."""
+    """Fetch one provider detail page and retain a compact outcome diagnostic."""
     provider_id = str(record.get("provider") or "").strip().lower()
     provider_url = str(record.get("provider_url") or "").strip()
+    refreshed = dict(record)
+    diagnostic: dict[str, Any] = {"status": "not_attempted"}
     if not provider_id or not provider_url:
-        return record
+        diagnostic["status"] = "missing_provider_reference"
+        refreshed["_provider_refresh_diagnostics"] = diagnostic
+        return refreshed
     try:
         from providers import PROVIDERS
         provider_class = PROVIDERS.get(provider_id)
         if provider_class is None:
-            return record
+            diagnostic["status"] = "provider_not_registered"
+            refreshed["_provider_refresh_diagnostics"] = diagnostic
+            return refreshed
         detail = provider_class().get_title(provider_url)
     except Exception as exc:
+        diagnostic.update({
+            "status": "fetch_error",
+            "error_type": type(exc).__name__,
+        })
         logger.debug("Provider evidence refresh failed for %s: %s", provider_url, type(exc).__name__)
-        return record
+        refreshed["_provider_refresh_diagnostics"] = diagnostic
+        return refreshed
+    if detail is None:
+        diagnostic["status"] = "empty_detail"
+        refreshed["_provider_refresh_diagnostics"] = diagnostic
+        return refreshed
 
-    refreshed = dict(record)
     metadata = dict(record.get("metadata") or {})
-    if isinstance(getattr(detail, "metadata", None), dict):
-        metadata.update(detail.metadata)
+    detail_metadata = getattr(detail, "metadata", None)
+    if isinstance(detail_metadata, dict):
+        metadata.update(detail_metadata)
     if getattr(detail, "provider_genres", None):
         metadata["provider_genres"] = list(detail.provider_genres)
     if getattr(detail, "year", None):
@@ -2551,6 +2566,27 @@ def _refresh_provider_evidence(record: dict[str, Any]) -> dict[str, Any]:
         if not refreshed.get("description"):
             refreshed["description"] = detail.description
     refreshed["metadata"] = metadata
+
+    structure = metadata.get("provider_structure")
+    if not isinstance(structure, dict):
+        diagnostic["status"] = "structure_missing"
+    elif not structure.get("complete"):
+        diagnostic["status"] = "structure_incomplete"
+        seasons = structure.get("seasons")
+        diagnostic["season_count"] = len(seasons) if isinstance(seasons, list) else 0
+    else:
+        seasons = structure.get("seasons")
+        seasons = seasons if isinstance(seasons, list) else []
+        diagnostic.update({
+            "status": "structure_complete",
+            "season_count": len(seasons),
+            "season_labels_present": sum(
+                1 for season in seasons
+                if isinstance(season, dict)
+                and str(season.get("name") or season.get("title") or "").strip()
+            ),
+        })
+    refreshed["_provider_refresh_diagnostics"] = diagnostic
     return refreshed
 
 
@@ -2794,6 +2830,9 @@ def resolve_unresolved_titles(
                 ):
                     continue
                 refreshed = _refresh_provider_evidence(record)
+                refresh_diagnostic = refreshed.get("_provider_refresh_diagnostics")
+                if isinstance(refresh_diagnostic, dict):
+                    result["provider_evidence_refresh"] = dict(refresh_diagnostic)
                 refreshed_metadata = (
                     refreshed.get("metadata")
                     if isinstance(refreshed.get("metadata"), dict) else {}
@@ -2803,6 +2842,7 @@ def resolve_unresolved_titles(
                     isinstance(refreshed_structure, dict)
                     and refreshed_structure.get("complete")
                 ):
+                    group[index] = (refreshed, result)
                     continue
                 record = refreshed
                 if isinstance(tmdb_details, dict):
